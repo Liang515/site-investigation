@@ -96,3 +96,27 @@ def test_building_risk_neighbors():
     doors = pd.DataFrame({"county": ["臺北市"], "town": ["信義區"], "base": ["松仁路28號"], "lon": [121.5]})
     r = building_risk(con, doors)
     assert r["neighbor_m"] == 3.5 and r["neighbors_10m"] == 2
+
+
+def test_merge_split_same_permit():
+    import numpy as np
+    import shapely
+
+    from sitefloor.risk import merge_split, neighbors
+
+    box = shapely.box
+    geoms = np.array([
+        box(0, 0, 10, 10),     # 0、1：OSM 把同一棟切成兩塊，都在套繪外框 A 裡
+        box(10, 0, 20, 10),
+        box(20, 0, 30, 10),    # 2：真的連棟，只有一小角在 A 裡
+        box(50, 0, 60, 10),    # 3：沒有套繪外框
+    ])
+    footprints = np.array([box(0, 0, 21, 10)])
+    merged, idx = merge_split(geoms, footprints)
+    assert len(merged) == 3 and idx[0] == idx[1] and len({idx[1], idx[2], idx[3]}) == 3
+    nb = neighbors(merged).iloc[idx].reset_index(drop=True)
+    assert list(nb.neighbor_m) == [0.0, 0.0, 0.0, 20.0]  # 0、1 貼的是 2，不是彼此
+    assert list(nb.neighbors_10m) == [1, 1, 1, 0]
+    # 沒有套繪外框時不合併
+    merged, idx = merge_split(geoms, np.array([], dtype=object))
+    assert len(merged) == 4 and list(idx) == [0, 1, 2, 3]

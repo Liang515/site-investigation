@@ -11,6 +11,7 @@ def test_rebuild_steps():
     assert rs([]) == []
     assert rs(["app/static/index.html", "README.md"]) == []  # 只改網頁：直接部署
     assert rs(["sitefloor/stats.py"]) == ["stats", "export"]
+    assert rs(["sitefloor/risk.py"]) == ["risk", "stats", "export"]
     assert rs(["curated/building_names.csv"]) == ["names", "export"]
     got = rs(["curated/floor_corrections.csv", "curated/building_names.csv"])
     assert got[0] == "curated" and "osm" in got and "names" not in got and got[-1] == "export"  # osm 會一起建名稱表
