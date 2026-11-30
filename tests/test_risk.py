@@ -1,3 +1,5 @@
+import math
+
 import duckdb
 import pandas as pd
 
@@ -61,3 +63,36 @@ def test_add_risk_keeps_no_map_inside_covered_county():
         ('臺南市', '東區', '大學路3號', NULL, NULL, '{NO_MAP}', NULL, NULL, NULL, NULL, NULL)""")
     df = _add_risk(con, _df([("臺南市", "東區", "大學路3號", "大學路3號", 120.2)]))
     assert df.iloc[0].liquefaction == NO_MAP and df.iloc[0].fault == NOT_IN_ZONE
+
+
+def test_neighbors_distance_and_nesting():
+    import numpy as np
+    import shapely
+
+    from sitefloor.risk import neighbors
+
+    box = shapely.box
+    geoms = np.array([
+        box(0, 0, 10, 10),     # 0：和 1 共用牆
+        box(10, 0, 20, 10),    # 1
+        box(25, 0, 35, 10),    # 2：離 1 有 5 公尺
+        box(2, 2, 4, 4),       # 3：在 0 裡面（巢狀），不算鄰棟
+        box(200, 0, 210, 10),  # 4：30 公尺內沒有
+    ])
+    nb = neighbors(geoms)
+    assert list(nb.neighbor_m[:3]) == [0.0, 0.0, 5.0]
+    assert list(nb.neighbors_10m[:3]) == [1, 3, 1]  # 1 的鄰棟：0、2、3
+    assert math.isnan(nb.neighbor_m[4]) and nb.neighbors_10m[4] == 0
+    # 3 只和 0 巢狀；離 1 有 6 公尺
+    assert nb.neighbor_m[3] == 6.0
+
+
+def test_building_risk_neighbors():
+    from sitefloor.lookup import building_risk
+    con = _con()
+    con.execute("ALTER TABLE door_risk ADD COLUMN neighbor_m DOUBLE")
+    con.execute("ALTER TABLE door_risk ADD COLUMN neighbors_10m INTEGER")
+    con.execute("UPDATE door_risk SET neighbor_m = 3.5, neighbors_10m = 2 WHERE base = '松仁路28號'")
+    doors = pd.DataFrame({"county": ["臺北市"], "town": ["信義區"], "base": ["松仁路28號"], "lon": [121.5]})
+    r = building_risk(con, doors)
+    assert r["neighbor_m"] == 3.5 and r["neighbors_10m"] == 2

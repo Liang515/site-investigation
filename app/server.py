@@ -28,7 +28,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 if TYPE_CHECKING:
     import pandas as pd
 
-from sitefloor import feedback, popularity, stats, usage
+from sitefloor import feedback, firecode, popularity, stats, usage
 from sitefloor import lookup as lookup_mod
 from sitefloor.db import connect
 from sitefloor.lookup import (
@@ -742,6 +742,7 @@ def _with_risk(out: dict) -> dict:
 
     doors, note = _building_doors(out["uid"], out.get("lon"), out.get("lat"))
     out.update(building_risk(_cur(), doors))
+    out.update(firecode.required(out.get("floors_above")))
     towns = doors.town.dropna() if "town" in doors else pd.Series(dtype=object)
     if not out.get("town") and len(towns):  # 價格圖比較同鄉鎮行情用
         out["town"] = towns.mode().iloc[0]

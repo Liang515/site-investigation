@@ -17,9 +17,13 @@
   ＋臺北自來水事業處 大臺北地區消防栓（data.gov.tw/dataset/128639）。金門、連江沒有資料。
 距離都是直線距離，不是道路距離。
 
+鄰棟距（曝險）：門牌所在的 OSM 建物外框（door_osm）到最近其他外框的距離、10 公尺內的鄰棟數。
+共用牆或外框重疊＝0（連棟）；一棟包著另一棟的巢狀外框不算鄰棟。OSM 鄉村地區常缺建物，距離可能高估。
+
 輸出：
 - door_risk：county, town, base, flood500, flood650, liquefaction, fault, landslide, debris, usage, zoning,
-  fire_station, fire_station_m, hydrant_m, hydrants_100m
+  fire_station, fire_station_m, hydrant_m, hydrants_100m, neighbor_m, neighbors_10m
+  （neighbor_m 空白但 neighbors_10m 有值＝NEIGHBOR_MAX 公尺內沒有其他建物；兩個都空白＝門牌不在 OSM 建物裡）
   （災害欄位：落在範圍內才有值；沒有值＝不在範圍內或該區沒有圖資，見 risk_coverage）
 - hazard_zones：kind, value, rank, 外接矩形, wkb — 地圖圖層用（外框簡化 5 公尺、經緯度）
 - risk_coverage：kind, county — 各圖資涵蓋的縣市（查詢時區分「不在範圍內」與「此區無圖資」）
@@ -197,6 +201,42 @@ def protection(pts: gpd.GeoDataFrame) -> pd.DataFrame:
     return out.astype({"fire_station_m": "Int32", "hydrant_m": "Int32", "hydrants_100m": "Int32"})
 
 
+NEIGHBOR_MAX = 30  # 公尺；更遠視為沒有鄰棟
+NEIGHBOR_CLOSE = 10  # 公尺；鄰棟數的範圍
+
+
+def neighbors(geoms: np.ndarray) -> pd.DataFrame:
+    """每個外框（TWD97 公尺）到最近其他外框的距離（公尺，一位小數；NEIGHBOR_MAX 內沒有＝空白）、
+    NEIGHBOR_CLOSE 公尺內的鄰棟數。巢狀外框（一個蓋住另一個）不算鄰棟。"""
+    tree = shapely.STRtree(geoms)
+    i, j = tree.query(geoms, predicate="dwithin", distance=NEIGHBOR_MAX)
+    keep = i < j  # 每對只算一次，之後兩邊都記
+    i, j = i[keep], j[keep]
+    nested = shapely.covers(geoms[i], geoms[j]) | shapely.covers(geoms[j], geoms[i])
+    i, j = i[~nested], j[~nested]
+    d = shapely.distance(geoms[i], geoms[j])
+    a, d = np.concatenate([i, j]), np.concatenate([d, d])
+    nearest = np.full(len(geoms), np.inf)
+    np.minimum.at(nearest, a, d)
+    out = pd.DataFrame({"neighbor_m": np.where(np.isfinite(nearest), np.round(nearest, 1), np.nan),
+                        "neighbors_10m": np.bincount(a[d <= NEIGHBOR_CLOSE], minlength=len(geoms))})
+    return out.astype({"neighbors_10m": "Int32"})
+
+
+def door_neighbors(con) -> pd.DataFrame:
+    """每個門牌（door_osm）所在 OSM 建物的鄰棟距。沒有 OSM 表時回空表。"""
+    cols = ["county", "town", "base", "neighbor_m", "neighbors_10m"]
+    has = con.execute("SELECT count(*) FROM information_schema.tables "
+                      "WHERE table_name IN ('osm_buildings', 'door_osm')").fetchone()[0]
+    if has < 2:
+        return pd.DataFrame(columns=cols)
+    b = con.execute("SELECT uid, wkb FROM osm_buildings").df()
+    geoms = gpd.GeoSeries.from_wkb(b.wkb.map(bytes), crs=4326).to_crs(CRS).values
+    nb = neighbors(np.asarray(geoms)).assign(osm_uid=b.uid.values)
+    d = con.execute("SELECT county, town, base, osm_uid FROM door_osm").df()
+    return d.merge(nb, on="osm_uid")[cols]
+
+
 def coverage() -> pd.DataFrame:
     """各圖資涵蓋的縣市。"""
     ls = []
@@ -267,6 +307,10 @@ def main():
         out[c] = prot[c]
     print(f"  安全防護：最近分隊中位數 {prot.fire_station_m.median():.0f} m、"
           f"100m 內有消防栓 {(prot.hydrants_100m > 0).mean():.0%}（{time.time() - t:.0f}s）")
+
+    nb = door_neighbors(con)
+    out = out.merge(nb, on=["county", "town", "base"], how="left")
+    print(f"  鄰棟距：有外框的門牌 {len(nb):,}、10m 內有鄰棟 {(nb.neighbors_10m > 0).mean():.0%}（{time.time() - t:.0f}s）")
 
     # 使用性質：門牌所有實價紀錄的主要用途、使用分區眾數（平手取筆數多、再取字典序，結果固定）
     # 「見其他登記事項」「其他」沒有資訊；使用分區縮寫（住、商…）與「都市：其他:住宅區」統一成「住宅區」

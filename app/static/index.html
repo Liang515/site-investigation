@@ -1237,6 +1237,16 @@ function hydrant(r) {
   if (r.hydrants_100m == null) return hz(NO_MAP);
   return r.hydrant_m != null ? `直線 ${dist(r.hydrant_m)}` : "2 公里內沒有";
 }
+function neighbor(r) {
+  if (r.lon == null) return hz(null);
+  if (r.neighbors_10m == null) return `<span class="rx">—（沒有建物外框）</span>`;
+  if (r.neighbor_m == null) return "30 公尺內沒有其他建物";
+  return r.neighbor_m < 0.5 ? `<span class="rz">貼鄰（連棟或共用牆）</span>` : `直線 ${esc(r.neighbor_m)} 公尺`;
+}
+function code(x) {
+  if (x == null) return `<span class="rx">—（樓層未知）</span>`;
+  return x.startsWith("應設") ? `<span class="rz">${esc(x)}</span>` : `<span class="rn">${esc(x)}</span>`;
+}
 function riskHtml(r) {
   const flood = d => d && d !== NOT_IN_ZONE && d !== NO_MAP ? `${d} 公尺` : d;
   return `<div class="risk" id="risk-detail"><h3>安全防護與災害潛勢</h3>
@@ -1244,7 +1254,12 @@ function riskHtml(r) {
     <h4>安全防護</h4><dl>
       <dt>最近消防分隊</dt><dd>${r.fire_station ? `${esc(r.fire_station.replace(/^.*?消防局/, ""))}（直線 ${dist(r.fire_station_m)}）` : hz(r.lon == null ? null : NO_MAP)}</dd>
       <dt>最近消防栓</dt><dd>${hydrant(r)}</dd>
-      <dt>100m 內消防栓</dt><dd>${r.hydrants_100m != null ? `${esc(r.hydrants_100m)} 支` : hz(r.lon == null ? null : NO_MAP)}</dd></dl>
+      <dt>100m 內消防栓</dt><dd>${r.hydrants_100m != null ? `${esc(r.hydrants_100m)} 支` : hz(r.lon == null ? null : NO_MAP)}</dd>
+      <dt>自動撒水（法定）</dt><dd>${code(r.code_sprinkler)}</dd>
+      <dt>緊急電源（法定）</dt><dd>${code(r.code_power)}</dd></dl>
+    <h4>鄰棟</h4><dl>
+      <dt>最近鄰棟</dt><dd>${neighbor(r)}</dd>
+      <dt>10m 內鄰棟</dt><dd>${r.neighbors_10m != null ? `${esc(r.neighbors_10m)} 棟` : `<span class="rx">—</span>`}</dd></dl>
     <h4>災害潛勢</h4><dl>
       <dt>淹水 500mm</dt><dd>${hz(flood(r.flood500))}</dd>
       <dt>淹水 650mm</dt><dd>${hz(flood(r.flood650))}</dd>
@@ -1252,7 +1267,7 @@ function riskHtml(r) {
       <dt>活動斷層</dt><dd>${hz(r.fault)}</dd>
       <dt>山崩地滑</dt><dd>${hz(r.landslide)}</dd>
       <dt>土石流</dt><dd>${hz(r.debris)}</dd></dl>
-    <div class="note">消防分隊、消防栓為直線距離，不是道路距離。淹水為 24 小時累積雨量 500／650mm 情境的模擬淹水深度；活動斷層、山崩地滑為地質敏感區；土石流為潛勢溪流影響範圍。潛勢圖僅供防災參考，不代表實際會發生，也不適用於土地使用管制（水利署、地調所、農業部資料，<a href="/about">來源</a>）。土壤液化為地調所全國圖資（澎湖、金門、連江沒有）。</div>
+    <div class="note">消防分隊、消防栓、鄰棟為直線距離，不是道路距離。法定消防設備只依地上樓層推定（各類場所消防安全設備設置標準第 17 條、建築技術規則），不代表實際有裝或堪用；老建物適用興建當時的法規，10 層以下要看用途與面積，請以消防安全設備檢修申報或現勘為準。設自動撒水即須有加壓送水裝置（消防幫浦等）。鄰棟依 OpenStreetMap 建物外框計算，鄉村地區外框常有缺漏，距離可能偏大。淹水為 24 小時累積雨量 500／650mm 情境的模擬淹水深度；活動斷層、山崩地滑為地質敏感區；土石流為潛勢溪流影響範圍。潛勢圖僅供防災參考，不代表實際會發生，也不適用於土地使用管制（水利署、地調所、農業部資料，<a href="/about">來源</a>）。土壤液化為地調所全國圖資（澎湖、金門、連江沒有）。</div>
   </div>`;
 }
 
