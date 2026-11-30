@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 from sitefloor import landmarks, names, stats
 from sitefloor.address import parse
 from sitefloor.derive import DOOR_RE, NEAR_GRID
+from sitefloor.models import MODEL_FLOORS, MODELS
 
 LEVEL_NAME = {1: "完整地址（含樓層）", 2: "門牌號", 3: "主號推估"}
 # 鄰居類推估（同巷、附近、同路）的準確率是拿有實價的門牌驗證的；改用使照驗證近年新建物時低很多（docs/permit-validation.md）
@@ -384,6 +385,16 @@ def _resolve(r, covered: set[str]) -> dict:
     return out
 
 
+def _landmark_floors(df: pd.DataFrame) -> None:
+    """門牌落在有手工模型的地標裡、樓層只靠推估時：推估取的是周邊建物，不套到地標上
+    （改用地標樓層表，沒有就當未知；和點選地圖上的地標一致）。"""
+    est = df.osm_uid.isin(list(MODELS)) & df.source.fillna("").str.startswith("推估")
+    for i in df.index[est]:
+        f = MODEL_FLOORS.get(df.at[i, "osm_uid"])
+        df.loc[i, ["floors_above", "source", "confidence"]] = [f, "地標資料" if f else None, "中" if f else "無"]
+        df.at[i, "note"] = "所在地標建物" + (f"地上 {f} 層" if f else "沒有公開的樓層資料；周邊門牌的推估不適用")
+
+
 def lookup_many(con: duckdb.DuckDBPyConnection, texts: list[str]) -> pd.DataFrame:
     import pandas as pd
 
@@ -418,6 +429,7 @@ def lookup_many(con: duckdb.DuckDBPyConnection, texts: list[str]) -> pd.DataFram
     for c in ("county", "town"):
         resolved[c] = resolved.get(c, pd.Series(index=df.index, dtype=object)).fillna(df[f"{c}_q"])
     df = df.drop(columns=[c for c in resolved.columns if c in df.columns]).join(resolved)
+    _landmark_floors(df)
     # 輸入沒寫縣市（或只寫了多縣市同名的區）時，標準化地址補上查到的縣市、區
     fill = df.county.notna() & df.county_q.fillna("").eq("") & df.normalized.notna()
     df.loc[fill, "normalized"] = [

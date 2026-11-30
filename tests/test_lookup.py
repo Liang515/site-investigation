@@ -155,3 +155,22 @@ def test_trade_records():
     top = trade_records(con, one)[0]
     assert (top["grp"], top["special"]) == ("華廈", True)
     assert trade_records(con, one)[1]["special"] is False
+
+
+def test_landmark_floors_override_estimates(monkeypatch):
+    """門牌在有手工模型的地標裡：推估樓層不套用（有地標樓層表就用表上的）；有實際資料或一般建物照舊。"""
+    import pandas as pd
+
+    from sitefloor import lookup
+
+    monkeypatch.setitem(lookup.MODELS, "osm:a", None)
+    monkeypatch.setitem(lookup.MODELS, "osm:b", None)
+    monkeypatch.setitem(lookup.MODEL_FLOORS, "osm:b", 47)
+    df = pd.DataFrame({
+        "osm_uid": ["osm:a", "osm:b", "osm:a", "osm:plain"],
+        "floors_above": [12, 12, 10, 12],
+        "source": ["推估：附近 100 公尺實價", "推估：同巷鄰近門牌", "實價登錄", "推估：附近 100 公尺實價"],
+        "confidence": ["中", "中", "高", "中"], "note": ["", "", "", ""]}, dtype=object)
+    lookup._landmark_floors(df)
+    assert df.floors_above.tolist() == [None, 47, 10, 12]
+    assert df.source.tolist()[:2] == [None, "地標資料"] and df.confidence.tolist() == ["無", "中", "高", "中"]
