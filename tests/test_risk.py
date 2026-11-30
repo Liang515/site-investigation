@@ -112,11 +112,13 @@ def test_merge_split_same_permit():
         box(50, 0, 60, 10),    # 3：沒有套繪外框
     ])
     footprints = np.array([box(0, 0, 21, 10)])
-    merged, idx = merge_split(geoms, footprints)
+    merged, idx = merge_split(geoms, footprints, np.array([12.0]))
     assert len(merged) == 3 and idx[0] == idx[1] and len({idx[1], idx[2], idx[3]}) == 3
     nb = neighbors(merged).iloc[idx].reset_index(drop=True)
     assert list(nb.neighbor_m) == [0.0, 0.0, 0.0, 20.0]  # 0、1 貼的是 2，不是彼此
     assert list(nb.neighbors_10m) == [1, 1, 1, 0]
-    # 沒有套繪外框時不合併
-    merged, idx = merge_split(geoms, np.array([], dtype=object))
-    assert len(merged) == 4 and list(idx) == [0, 1, 2, 3]
+    # 沒有套繪外框、或套繪外框 4 層以下（連棟透天）、樓層不明時不合併
+    for fp, fl in ((np.array([], dtype=object), np.array([])), (footprints, np.array([4.0])),
+                   (footprints, np.array([np.nan]))):
+        merged, idx = merge_split(geoms, fp, fl)
+        assert len(merged) == 4 and list(idx) == [0, 1, 2, 3]

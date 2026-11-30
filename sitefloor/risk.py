@@ -19,7 +19,8 @@
 
 鄰棟距（曝險）：門牌所在的 OSM 建物外框（door_osm）到最近其他外框的距離、10 公尺內的鄰棟數。
 共用牆或外框重疊＝0（連棟）；一棟包著另一棟的巢狀外框不算鄰棟。OSM 把一棟切成幾塊時，大部分落在同一個臺北建照
-套繪外框裡的先合併成一棟（其他縣市沒有套繪圖，仍可能把同一棟的另一塊當成貼鄰）。OSM 鄉村地區常缺建物，距離可能高估。
+套繪外框（5 層以上）裡的先合併成一棟。其他縣市沒有可用的依據（OSM 本身的名稱、樓層、共用邊都分不出來；
+臺中建物圖把整排連棟透天畫成一塊），仍可能把同一棟的另一塊當成貼鄰。OSM 鄉村地區常缺建物，距離可能高估。
 
 輸出：
 - door_risk：county, town, base, flood500, flood650, liquefaction, fault, landslide, debris, usage, zoning,
@@ -227,13 +228,15 @@ def neighbors(geoms: np.ndarray) -> pd.DataFrame:
 
 
 SAME_BUILDING = 0.5  # OSM 外框有這個比例以上的面積落在同一個建照套繪外框裡，就視為同一棟的一部分
+MERGE_MIN_FLOORS = 5  # 4 層以下的建照常是一張建照蓋好幾戶的連棟／雙併透天，那是真的貼鄰，不合併
 
 
-def merge_split(geoms: np.ndarray, footprints: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def merge_split(geoms: np.ndarray, footprints: np.ndarray, floors: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """OSM 常把一棟大樓畫成好幾塊並排的外框（不是巢狀），算鄰棟距會變成「共用牆」。
-    用建照套繪外框（footprints）當同一棟的依據：大部分面積落在同一個套繪外框裡的 OSM 外框合併成一個。
-    回傳（合併後的外框, 每個原外框對應的合併後索引）。"""
+    用建照套繪外框（footprints，地上樓層 floors）當同一棟的依據：大部分面積落在同一個 MERGE_MIN_FLOORS 層以上
+    套繪外框裡的 OSM 外框合併成一個。回傳（合併後的外框, 每個原外框對應的合併後索引）。"""
     group = np.arange(len(geoms))
+    footprints = footprints[np.nan_to_num(np.asarray(floors, dtype=float)) >= MERGE_MIN_FLOORS]
     if len(footprints):
         i, j = shapely.STRtree(footprints).query(geoms, predicate="intersects")
         frac = shapely.area(shapely.intersection(geoms[i], footprints[j])) / shapely.area(geoms[i])
@@ -255,9 +258,9 @@ def door_neighbors(con) -> pd.DataFrame:
         return pd.DataFrame(columns=cols)
     b = con.execute("SELECT uid, wkb FROM osm_buildings").df()
     geoms = np.asarray(gpd.GeoSeries.from_wkb(b.wkb.map(bytes), crs=4326).to_crs(CRS).values)
-    f = con.execute("SELECT wkb FROM buildings WHERE permit_no IS NOT NULL AND wkb IS NOT NULL").df()
-    fp = np.asarray(gpd.GeoSeries.from_wkb(f.wkb.map(bytes), crs=4326).to_crs(CRS).values)
-    merged, idx = merge_split(geoms, fp)
+    f = con.execute("SELECT floors_above, wkb FROM buildings WHERE permit_no IS NOT NULL AND wkb IS NOT NULL").df()
+    fp = shapely.make_valid(np.asarray(gpd.GeoSeries.from_wkb(f.wkb.map(bytes), crs=4326).to_crs(CRS).values))
+    merged, idx = merge_split(geoms, fp, f.floors_above.to_numpy(dtype=float, na_value=np.nan))
     nb = neighbors(merged).iloc[idx].reset_index(drop=True).assign(osm_uid=b.uid.values)
     d = con.execute("SELECT county, town, base, osm_uid FROM door_osm").df()
     return d.merge(nb, on="osm_uid")[cols]
