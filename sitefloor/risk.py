@@ -310,7 +310,11 @@ def main():
     print(f"  安全防護：最近分隊中位數 {prot.fire_station_m.median():.0f} m、"
           f"100m 內有消防栓 {(prot.hydrants_100m > 0).mean():.0%}（{time.time() - t:.0f}s）")
 
-    fac = factory.load()
+    try:
+        fac = factory.load()
+    except (OSError, ValueError, KeyError, StopIteration) as e:  # 下載失敗又沒有舊檔：這次先不放工廠資料，不擋其他欄位
+        print(f"  登記工廠：無法取得（{e}），略過")
+        fac = factory.door_factory(pd.DataFrame(columns=["工廠地址", "工廠登記狀態", "產業類別", "主要產品"]))
     out = out.merge(fac, on=["county", "town", "base"], how="outer")  # 不在門牌點位裡的工廠門牌也收（查詢用門牌文字比對）
     print(f"  登記工廠：門牌 {len(fac):,}（製程危害高 {(fac.factory_hazard == '高').sum():,}）（{time.time() - t:.0f}s）")
 
