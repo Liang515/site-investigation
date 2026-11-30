@@ -337,6 +337,33 @@ def shin_kong_tower(g) -> list[tuple[list, float, float]]:
     return tower_crown(g, 200, 238.15, 12, 4, 244.15)
 
 
+def taipei_council(g) -> list[tuple[list, float, float]]:
+    """臺北市議會（1990）：後方方形主樓約 33 m、平頂；南側圓鼓（議事廳）約 22 m，底層柱廊內縮約 9 m 高。
+    高度依街景照片以外框寬度比例估算；樓層數無公開資料，只畫外型。
+    外框是方形主樓南側凸出一個半圓：由南往北找到寬度接近全寬的位置當主樓南緣，凸出部分的寬度當圓鼓直徑。"""
+    import shapely
+
+    m, back = _meters(g)
+    x0, y0, x1, y1 = m.bounds
+    full = x1 - x0
+
+    def width(y: float) -> float:
+        cut = m.intersection(shapely.box(x0 - 1, y, x1 + 1, y + 0.5))
+        return 0 if cut.is_empty else cut.bounds[2] - cut.bounds[0]
+
+    south = next((y0 + i * 0.5 for i in range(int((y1 - y0) * 2)) if width(y0 + i * 0.5) > 0.9 * full), y0)
+    block = m.intersection(shapely.box(x0 - 1, south, x1 + 1, y1 + 1))
+    segs = [(_coords(back(block)), 0, 33)]
+    bulge = m.intersection(shapely.box(x0 - 1, y0 - 1, x1 + 1, south - 2))  # 避開主樓南緣的小缺角
+    if bulge.area > 1:
+        bx0, _, bx1, _ = bulge.bounds
+        r = (bx1 - bx0) / 2
+        centre = shapely.Point((bx0 + bx1) / 2, y0 + r)  # 圓鼓最南端貼齊外框
+        segs.append((_coords(back(centre.buffer(r * 0.75))), 0, 9))  # 底層柱廊
+        segs.append((_coords(back(centre.buffer(r))), 9, 22))
+    return segs
+
+
 # 模型已經畫進去的 OSM 分棟，地圖不另外畫
 REPLACED_PARTS = {"osm:1052759759", "osm:r19378990"}
 
@@ -359,6 +386,7 @@ MODELS = {
     "osm:1131522119": fubon_a25_podium,
     "osm:383731055": tao_zhu_yin_yuan,
     "osm:1339580862": sky_taipei,
+    "osm:229737339": taipei_council,
     "osm:442195153": taipei_dome,
     "osm:244001544": taipei_arena,
     "osm:34170948": kaohsiung_85,

@@ -137,3 +137,23 @@ def test_fubon_a25_flat_top():
     from sitefloor.models import fubon_a25
     segs = fubon_a25(shapely.box(121.5640, 25.0400, 121.5645, 25.0404))
     assert len(segs) == 1 and segs[0][1:] == (0, 266)
+
+
+def test_taipei_council_block_and_drum():
+    """臺北市議會：後方方形主樓＋前方圓鼓（議事廳），圓鼓比主樓矮、底層內縮成柱廊。"""
+    import shapely
+
+    from sitefloor.models import MODEL_FLOORS, MODELS, taipei_council
+    # 50×70 m 主樓，南側凸出半徑 20 m 的半圓
+    block = shapely.box(121.5618, 25.0380, 121.56230, 25.03863)
+    drum = shapely.Point(121.56205, 25.0380).buffer(0.0002)
+    g = shapely.union(block, drum)
+    segs = taipei_council(g)
+    tops = sorted({z1 for _, _, z1 in segs})
+    assert max(tops) == 33 and 22 in tops
+    hi = [s for s in segs if s[2] == 33]
+    lo = [s for s in segs if s[2] == 22]
+    assert shapely.Polygon(hi[0][0][0]).centroid.y > shapely.Polygon(lo[0][0][0]).centroid.y  # 圓鼓在主樓南側
+    colonnade = [s for s in segs if s[1] == 0 and s[2] < 22]
+    assert colonnade and shapely.Polygon(colonnade[0][0][0]).area < shapely.Polygon(lo[0][0][0]).area
+    assert MODELS["osm:229737339"] is taipei_council and "osm:229737339" not in MODEL_FLOORS  # 樓層不明，只畫外型
