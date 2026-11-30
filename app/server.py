@@ -818,9 +818,12 @@ def _osm_building(uid: str, risk: bool = True) -> dict:
         below, year = cur.execute(
             "SELECT max(floors_below), max(year) FROM corrections WHERE osm_uid = ?", [uid]).fetchone()
     src = ("人工校正" if cf is not None else "實價登錄（棟內門牌）" if tf is not None
-           else "使用執照（棟內門牌）" if pf is not None else "人工補畫外框" if u.startswith("cur:") else "OpenStreetMap")
-    known_floors = next((x for x in (cf, tf, pf, levels) if x is not None), None)
-    note = [] if known_floors is not None else ["OSM 有這棟的外框，但沒有樓層資料（地圖畫成灰色）"]
+           else "使用執照（棟內門牌）" if pf is not None
+           else "地標資料" if levels is None and u in MODEL_FLOORS else "人工補畫外框" if u.startswith("cur:") else "OpenStreetMap")
+    known_floors = next((x for x in (cf, tf, pf, levels, MODEL_FLOORS.get(u)) if x is not None), None)
+    note = ([] if known_floors is not None
+            else ["沒有公開的樓層資料（地圖依外型畫出實際高度）"] if u in MODELS
+            else ["OSM 有這棟的外框，但沒有樓層資料（地圖畫成灰色）"])
     if name:
         note.append(name)
     if levels is not None and tf is not None and levels != tf:
@@ -831,7 +834,8 @@ def _osm_building(uid: str, risk: bool = True) -> dict:
            "structure": None, "btype": None, "year": year,
            "year_kind": "竣工年（人工校正）" if year is not None else None, "lon": lon, "lat": lat, "addresses": addrs, "n_units": n,
            "note": "；".join(note), "osm": True, "county": county, "name": name}
-    if known_floors is None:
+    # 有手工模型的地標：外型與高度是照實物畫的，不拿附近門牌的推估樓層蓋上去（地圖 Hover 也是顯示樓層未知）
+    if known_floors is None and u not in MODELS:
         full = [c + t + b for c, t, b in cur.execute(
             "SELECT county, town, base FROM door_osm WHERE osm_uid = ? ORDER BY town, base LIMIT 30", [uid]).fetchall()]
         if d := _floors_from_doors(full):

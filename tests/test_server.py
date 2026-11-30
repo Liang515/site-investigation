@@ -181,3 +181,23 @@ def test_project_name_priority(monkeypatch):
         assert server._project_name(con.cursor(), "臺北市", "大安區", ["忠孝東路三段268號"]) == "OSM名"
     finally:
         server._has_table.cache_clear()
+
+
+def test_model_landmark_skips_nearby_floor_estimate(monkeypatch):
+    """有手工模型、沒有樓層資料的地標：點選卡片不拿附近門牌推估的樓層（和地圖 Hover 一致顯示未知）；一般建物照舊推估。"""
+    con = duckdb.connect()
+    con.execute("""CREATE TABLE osm_buildings (uid VARCHAR, name VARCHAR, building VARCHAR, levels INT, trade_floors INT,
+                   height DOUBLE, minlon DOUBLE, maxlon DOUBLE, minlat DOUBLE, maxlat DOUBLE,
+                   curated_floors INT, permit_floors INT)""")
+    con.execute("CREATE TABLE door_osm (osm_uid VARCHAR, county VARCHAR, town VARCHAR, base VARCHAR)")
+    for uid in ("osm:model", "osm:plain"):
+        con.execute("INSERT INTO osm_buildings VALUES (?, '某地標', 'yes', NULL, NULL, NULL, 121.5, 121.5, 25, 25, NULL, NULL)",
+                    [uid])
+        con.execute("INSERT INTO door_osm VALUES (?, '臺北市', '信義區', '某路1號')", [uid])
+    monkeypatch.setattr(server, "_cur", con.cursor)
+    monkeypatch.setitem(server.MODELS, "osm:model", lambda g=None: [])
+    monkeypatch.setattr(server, "_floors_from_doors", lambda full: {
+        "floors_above": 12, "floors_below": None, "source": "推估：附近 100 公尺實價", "note": "推估"})
+    model = server._osm_building("osm:model", risk=False)
+    assert model["floors_above"] is None and "沒有公開的樓層資料" in model["note"]
+    assert server._osm_building("osm:plain", risk=False)["floors_above"] == 12
