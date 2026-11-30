@@ -109,3 +109,31 @@ def test_dome_roof_curves_inward():
     sky_segs = sky_taipei(shapely.box(121.5658, 25.0360, 121.5662, 25.0369))
     assert max(z1 for _, _, z1 in sky_segs) == 280
     assert {"osm:442195153", "osm:244001544", "osm:1339580862"} <= MODELS.keys()
+
+
+def test_sky_taipei_tower_on_north_lobe_with_flat_roof():
+    """台北天空塔：塔樓在外框北半部（圓角那塊）、南半部是矮裙樓；塔身微收（竹筍），頂部平屋頂＋小機房，不是階梯塔頂。"""
+    import shapely
+
+    from sitefloor.models import sky_taipei
+    g = shapely.box(121.5658, 25.0360, 121.5662, 25.0369)  # 約 40×100 m，南北長
+    segs = [(r if isinstance(r[0][0], list) else [r], z0, z1) for r, z0, z1 in sky_taipei(g)]  # 統一成 [外圈, …]
+    cy = g.centroid.y
+    podium = [s for s in segs if s[2] <= 40]
+    tower = [s for s in segs if s[2] > 40]
+    assert podium and all(shapely.Polygon(r[0]).centroid.y < cy for r, _, _ in podium)
+    assert all(shapely.Polygon(r[0]).centroid.y > cy for r, _, _ in tower)
+    assert max(z1 for _, _, z1 in segs) == 280
+    areas = [shapely.Polygon(r[0]).area for r, _, _ in sorted(tower, key=lambda s: s[1])]
+    # 屋頂（機房以下）的面積還有塔身底部的 8 成以上：竹筍微收，不是 70 m 的階梯塔頂
+    assert areas[-2] > areas[0] * 0.8
+    assert areas[-1] < areas[0] * 0.3  # 最上面是小機房
+
+
+def test_fubon_a25_flat_top():
+    """富邦A25：玻璃帷幕直上到屋頂，頂部平切，不分段內收。"""
+    import shapely
+
+    from sitefloor.models import fubon_a25
+    segs = fubon_a25(shapely.box(121.5640, 25.0400, 121.5645, 25.0404))
+    assert len(segs) == 1 and segs[0][1:] == (0, 266)
