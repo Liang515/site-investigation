@@ -306,8 +306,9 @@ def tao_zhu_yin_yuan(_g=None) -> list[tuple[list[list[float]], float, float]]:
 
 def sky_taipei(g) -> list[tuple[list, float, float]]:
     """台北天空塔 The Sky Taipei（Citterio-Viel）：地上 47 層（臺北市使用執照）、屋頂 280 m。
-    OSM 外框南北長：北半部圓角那塊是塔樓（約 40×42 m），南半部是商場裙樓（近似 36 m）。
-    塔身是竹筍造型：下段直上，上段微微收窄（每邊約 2 m）；頂部是平屋頂，中央一座小機房。"""
+    OSM 外框南北兩塊：北半部圓角那塊是塔樓（約 40×42 m），南半部是商場／辦公裙樓，
+    屋頂約 56 m（Skyscraper Center 184 ft）。塔身是竹筍造型：下段直上，上段分節微微收窄
+    （每邊約 2 m）；頂部是整圈格柵包住的平頂。"""
     import shapely
 
     m, back = _meters(g)
@@ -315,15 +316,13 @@ def sky_taipei(g) -> list[tuple[list, float, float]]:
     split = y0 + (y1 - y0) * 0.55  # 塔樓與裙樓之間的細腰（外框兩側內凹處）
     tower = m.intersection(shapely.box(x0 - 1, split, x1 + 1, y1 + 1))
     podium = m.difference(tower)
-    segs = [] if podium.is_empty else [(_coords(back(podium)), 0, 36)]
-    roof, top, n = 274, 280, 6
-    z = [0, 120] + [120 + (roof - 120) * (i + 1) / n for i in range(n)]
+    segs = [] if podium.is_empty else [(_coords(back(podium)), 0, 56)]
+    roof, n = 280, 5
+    z = [0, 140] + [140 + (roof - 140) * (i + 1) / n for i in range(n)]
     for i, (z0, z1) in enumerate(itertools.pairwise(z)):
         shrink = 2 * (i / n) ** 1.5  # 越往上收得越多，但幅度小
         body = tower.buffer(-shrink) if shrink > 0 else tower
         segs.append((_coords(back(body)), z0, z1))
-    c = back(tower).centroid
-    segs.append((_square(c.x, c.y, 14), roof, top))
     return segs
 
 
