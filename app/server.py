@@ -743,6 +743,8 @@ def _with_risk(out: dict) -> dict:
     doors, note = _building_doors(out["uid"], out.get("lon"), out.get("lat"))
     out.update(building_risk(_cur(), doors))
     out.update(firecode.required(out.get("floors_above")))
+    out["shed_flag"] = firecode.shed(out.get("structure"), out.get("floors_above"), out.get("btype"), out.get("usage"),
+                                     out.get("factory_n"))
     towns = doors.town.dropna() if "town" in doors else pd.Series(dtype=object)
     if not out.get("town") and len(towns):  # 價格圖比較同鄉鎮行情用
         out["town"] = towns.mode().iloc[0]

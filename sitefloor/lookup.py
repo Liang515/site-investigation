@@ -229,6 +229,10 @@ COLUMNS = {
     "fire_station": "最近消防分隊", "fire_station_m": "消防分隊直線距離（公尺）",
     "hydrant_m": "最近消防栓直線距離（公尺）", "hydrants_100m": "100公尺內消防栓數",
     "neighbor_m": "最近鄰棟距離（公尺）", "neighbors_10m": "10公尺內鄰棟數",
+    # 登記工廠（sitefloor/factory.py）
+    "factory_n": "登記工廠數", "factory_ind": "工廠產業類別", "factory_hazard": "製程危害（參考分級）",
+    "factory_flags": "特殊危害產品",
+    "shed_flag": "疑似鐵皮廠房（需現勘庫板）",
     # 依樓層推定的法定消防設備（sitefloor/firecode.py），不代表實際設置
     "code_sprinkler": "自動撒水（依法推定）", "code_power": "緊急電源（依法推定）",
 }
@@ -450,6 +454,9 @@ def lookup_many(con: duckdb.DuckDBPyConnection, texts: list[str]) -> pd.DataFram
     df = _add_risk(con, df)
     code = pd.DataFrame([firecode.required(f) for f in df.floors_above], index=df.index)
     df[list(code.columns)] = code
+    df["shed_flag"] = [firecode.shed(*x) for x in zip(
+        df.structure, df.floors_above, df.btype, df.get("usage", pd.Series(index=df.index, dtype=object)),
+        df.get("factory_n", pd.Series(index=df.index, dtype=object)))]
     for c in COLUMNS:
         if c not in df:
             df[c] = None
@@ -530,7 +537,7 @@ def lookup(con: duckdb.DuckDBPyConnection, text: str) -> dict:
     out["bldg_uid"] = None if _na(r.bldg_uid) else r.bldg_uid
     out["osm_uid"] = None if _na(r.osm_uid) else r.osm_uid
     for k in ("floors_above", "floors_below", "unit_floor", "year", "t_n", "fire_station_m", "hydrant_m", "hydrants_100m",
-              "neighbors_10m"):
+              "neighbors_10m", "factory_n"):
         if out[k] is not None:
             out[k] = int(out[k])
     # 其餘 numpy 數值轉成 Python 型別（FastAPI 不會序列化 numpy.int32）
@@ -587,7 +594,8 @@ _SEVERITY = {"flood500": ["0.3-0.5", "0.5-1.0", "1.0-2.0", "2.0-3.0", ">3.0"],
              "flood650": ["0.3-0.5", "0.5-1.0", "1.0-2.0", "2.0-3.0", ">3.0"],
              "liquefaction": ["低潛勢", "中潛勢", "高潛勢"]}
 RISK_FIELDS = [*RISK_HAZARDS, "usage", "usage_floors", "usage_source", "zoning", "fire_station", "fire_station_m", "hydrant_m",
-               "hydrants_100m", "neighbor_m", "neighbors_10m"]
+               "hydrants_100m", "neighbor_m", "neighbors_10m", "factory_n", "factory_ind", "factory_hazard",
+               "factory_flags"]
 
 
 def building_risk(con: duckdb.DuckDBPyConnection, doors: pd.DataFrame) -> dict:
@@ -626,4 +634,13 @@ def building_risk(con: duckdb.DuckDBPyConnection, doors: pd.DataFrame) -> dict:
     out["neighbor_m"] = float(df.neighbor_m.dropna().min()) if "neighbor_m" in df and df.neighbor_m.notna().any() else None
     out["neighbors_10m"] = (int(df.neighbors_10m.dropna().max())
                             if "neighbors_10m" in df and df.neighbors_10m.notna().any() else None)
+    # 登記工廠：棟內各門牌加總；產業類別依出現順序不重複、危害取最高
+    fac = df[df.factory_n.notna()] if "factory_n" in df else df.iloc[0:0]
+    out["factory_n"] = int(fac.factory_n.astype(int).sum()) if len(fac) else None
+    inds = list(dict.fromkeys(x for s in fac.get("factory_ind", []) if isinstance(s, str) for x in s.split("、")))
+    out["factory_ind"] = "、".join(inds[:3]) or None
+    lv = [h for h in fac.get("factory_hazard", []) if isinstance(h, str)]
+    out["factory_hazard"] = max(lv, key=["低", "中", "高"].index) if lv else None
+    fl = sorted({x for s in fac.get("factory_flags", []) if isinstance(s, str) for x in s.split("、")})
+    out["factory_flags"] = "、".join(fl) or None
     return {k: (v.item() if hasattr(v, "item") else v) for k, v in out.items()}
