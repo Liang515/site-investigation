@@ -46,10 +46,18 @@ def _upload(name: str, raw: bytes) -> UploadFile:
 
 @pytest.mark.parametrize("name,raw", [("壞.xlsx", b"not a zip"), ("空.csv", b""), ("空.xlsx", b"PK\x03\x04garbage"),
                                       ("只有標題.csv", "地址\n".encode())])
-def test_batch_bad_file_is_400(name, raw):
+def test_batch_bad_file_is_400(name, raw, monkeypatch):
+    monkeypatch.setattr(server, "BATCH_ENABLED", True)
     with pytest.raises(HTTPException) as e:
         asyncio.run(server.api_batch(_upload(name, raw)))
     assert e.value.status_code == 400
+
+
+def test_batch_disabled_is_503(monkeypatch):
+    monkeypatch.setattr(server, "BATCH_ENABLED", False)
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(server.api_batch(_upload("a.csv", "地址\n臺中市西屯區市政路390號\n".encode())))
+    assert e.value.status_code == 503
 
 
 def test_feedback_posts_off_event_loop(monkeypatch):

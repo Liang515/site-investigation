@@ -331,7 +331,7 @@
       <div class="tabs" role="tablist" aria-label="查詢方式">
         <button type="button" id="tabType" role="tab" aria-selected="true" tabindex="0">輸入地址</button>
         <button type="button" id="tabPick" role="tab" aria-selected="false" tabindex="-1">選擇地址</button>
-        <button type="button" id="tabBatch" role="tab" aria-selected="false" tabindex="-1">整批查詢</button>
+        <button type="button" id="tabBatch" role="tab" aria-selected="false" tabindex="-1" hidden>整批查詢</button>
       </div>
 
       <div id="typeBox" role="tabpanel" aria-labelledby="tabType">
@@ -1512,7 +1512,7 @@ const TABS = [
   { key: "type", btn: document.getElementById("tabType"), panel: document.getElementById("typeBox") },
   { key: "pick", btn: document.getElementById("tabPick"), panel: document.getElementById("pickBox") },
   { key: "batch", btn: document.getElementById("tabBatch"), panel: document.getElementById("batchBox") },
-];
+].filter(t => !t.btn.hidden);  // 暫停的分頁（整批查詢）不列入，上次停在那裡的人回到輸入地址
 function setTab(key, focusInput = false) {
   if (!TABS.some(t => t.key === key)) key = "type";
   for (const t of TABS) {

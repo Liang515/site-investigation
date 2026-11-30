@@ -60,6 +60,7 @@ RATE_LIMITS = {  # 路徑前綴：(次數, 秒)；依序比對，越特定的放
     "/api/cron/": (5, 3600),
     "/api/": (120, 60),
 }
+BATCH_ENABLED = False  # 整批查詢暫停（一次最多 2,000 筆，很耗 Vercel 免費方案的 CPU 額度）；改 True 並拿掉 index.html 分頁的 hidden 即恢復
 BATCH_MAX_BYTES = 4 * 1024 * 1024  # Vercel 函式的請求上限是 4.5 MB
 BATCH_MAX_ROWS = 2000
 _hits: dict[tuple[str, str], deque] = defaultdict(deque)
@@ -992,6 +993,8 @@ def _guess_col(df: pd.DataFrame) -> str:
 
 @app.post("/api/batch")
 async def api_batch(file: UploadFile, column: str | None = None):
+    if not BATCH_ENABLED:
+        raise HTTPException(503, "整批查詢暫停服務")
     raw = await file.read(BATCH_MAX_BYTES + 1)
     if len(raw) > BATCH_MAX_BYTES:
         raise HTTPException(413, f"檔案太大，上限 {BATCH_MAX_BYTES // 1024 // 1024} MB")
