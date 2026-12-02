@@ -69,3 +69,18 @@ def test_sent_once_per_week(monkeypatch):
 def test_record_without_config_is_noop(monkeypatch):
     monkeypatch.setattr(usage, "config", lambda: None)
     usage.record({"lookup": 1})  # 不丟例外、不連線
+
+
+def test_record_sync_batches_usage_and_popularity(monkeypatch):
+    """使用統計與建物熱度合併成一次 Upstash /pipeline 呼叫，且過濾不合法 uid。"""
+    sent: list[list[list[str]]] = []
+    monkeypatch.setattr(usage, "config", lambda: ("https://x", "t"))
+    monkeypatch.setattr(usage, "today", lambda: dt.date(2026, 12, 2))
+    monkeypatch.setattr(usage, "_pipeline", lambda cfg, cmds, timeout=2.0: sent.append(cmds) or [1] * len(cmds))
+    usage.record_sync({"building": 1}, uid="osm:123")
+    assert len(sent) == 1
+    assert ["HINCRBY", "usage:2026-12-02", "building", "1"] in sent[0]
+    assert ["INCR", "count:osm:123"] in sent[0]
+    sent.clear()
+    usage.record_sync({"building": 1}, uid="bad uid")
+    assert all(c[0] != "INCR" for c in sent[0])

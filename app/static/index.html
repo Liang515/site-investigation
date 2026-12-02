@@ -109,7 +109,7 @@
   .risk h4 { margin: 14px 0 0; padding-bottom: 5px; border-bottom: 1px solid var(--soft); }
   .risk dl { margin-top: 4px; }
   .ufl { font-size: var(--fs-cap); color: var(--muted); margin-top: 4px; line-height: 1.6; }
-  .rz { color: var(--lo); font-weight: 600; } .rn { color: var(--muted); } .rx { color: var(--muted); }
+  .rz { color: var(--lo); font-weight: 600; } .rc { color: var(--accent); font-weight: 600; } .rn { color: var(--muted); } .rx { color: var(--muted); }
   .addrs-fold { margin-top: 12px; }
   .addrs { font-size: var(--fs-cap); color: var(--muted); max-height: 150px; overflow-y: auto; margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--soft); line-height: 1.75; }
 
@@ -387,7 +387,7 @@
         </form>
       </details>
 
-      <details class="fold-card"><summary>各縣市涵蓋率</summary><div class="tbl-wrap"><table id="stats"></table></div></details>
+      <details id="statsFold" class="fold-card"><summary>各縣市涵蓋率</summary><div class="tbl-wrap"><table id="stats"><tbody><tr><td class="hint">展開載入各縣市統計…</td></tr></tbody></table></div></details>
     </section>
   </aside>
 
@@ -486,16 +486,32 @@ function mapTheme(dark) {
     unk: "#cbd5e1", base: "rgba(15, 23, 42, 0.14)", edge: "rgba(15, 23, 42, 0.24)",
   };
 }
-// 沒有樓層、只有 OSM 高度的建物：以 高度÷3.2m 上色；選中橘色、滑過亮青藍
+// 沒有樓層、只有 OSM 高度的建物：以 高度÷3.2m 上色；選中與 Hover 改用 feature-state（不重編整個圖層樣式）
 function bldgColorExpr(dark) {
   const baseExpr = ["case", ["all", ["==", ["get", "floors"], null], ["==", ["get", "h"], null]], mapTheme(dark).unk,
     ["step", ["coalesce", ["get", "floors"], ["/", ["get", "h"], 3.2]], RAMP[0][1], ...RAMP.slice(1).flat()]];
-  const branches = [];
-  if (selectedUid) branches.push(["==", ["get", "uid"], selectedUid], SEL_COLOR);
-  if (hoverTarget && !(hoverTarget.prop === "uid" && hoverTarget.val === selectedUid)) {
-    branches.push(["==", ["get", hoverTarget.prop], hoverTarget.val], HOVER_COLOR);
+  return ["case",
+    ["boolean", ["feature-state", "selected"], false], SEL_COLOR,
+    ["boolean", ["feature-state", "hover"], false], HOVER_COLOR,
+    baseExpr];
+}
+let bldgIdsByUid = new Map(), bldgIdsByAddr = new Map();
+function bldgFeatureIds(prop, val) {
+  if (!val) return [];
+  return (prop === "uid" ? bldgIdsByUid : bldgIdsByAddr).get(val) || [];
+}
+function setBldgState(prop, val, patch) {
+  if (!MAP_OK || !mapReady || !val) return;
+  for (const id of bldgFeatureIds(prop, val)) map.setFeatureState({ source: "bldg", id }, patch);
+}
+function indexBuildings(fc) {
+  bldgIdsByUid = new Map();
+  bldgIdsByAddr = new Map();
+  for (const f of fc.features || []) {
+    const p = f.properties;
+    if (p?.uid) { let a = bldgIdsByUid.get(p.uid); if (!a) bldgIdsByUid.set(p.uid, a = []); a.push(f.id); }
+    if (p?.addr) { let a = bldgIdsByAddr.get(p.addr); if (!a) bldgIdsByAddr.set(p.addr, a = []); a.push(f.id); }
   }
-  return branches.length ? ["case", ...branches, baseExpr] : baseExpr;
 }
 
 const initParams = new URLSearchParams(location.search);
@@ -630,14 +646,26 @@ mapSizeBtn.addEventListener("click", () => {
   if (MAP_OK) setTimeout(() => map.resize(), 220);
 });
 
-// ── 縮放層級提示（zoom < 15.5 時提示放大看 3D 建物） ──
-const zoomHint = document.getElementById("zoomHint");
+// ── 縮放層級提示（zoom < 15.5 或建物達單次上限時提示放大） ──
+const zoomHint = document.getElementById("zoomHint"), zoomHintText = zoomHint.querySelector("span");
+let bldgTruncated = false;
 function syncZoomHint() {
   if (!MAP_OK) return;
-  zoomHint.hidden = map.getZoom() >= 15.5;
+  const z = map.getZoom();
+  if (z < 15.5) {
+    zoomHintText.textContent = "放大至街區顯示 3D 建物";
+    zoomHint.hidden = false;
+  } else if (bldgTruncated) {
+    zoomHintText.textContent = "此區建物較多，放大顯示完整建物";
+    zoomHint.hidden = false;
+  } else {
+    zoomHint.hidden = true;
+  }
 }
 document.getElementById("zoomInBtn").addEventListener("click", () => {
-  if (MAP_OK) map.easeTo({ zoom: 16.2, duration: 400 });
+  if (!MAP_OK) return;
+  const z = map.getZoom();
+  map.easeTo({ zoom: z < 15.5 ? 16.2 : Math.min(18.5, z + 1), duration: 400 });
 });
 
 // ── 地圖診斷：只有網址加 ?debug=1 時才在地圖上顯示狀態 ──
@@ -675,27 +703,36 @@ function showDiag(reason) {
 }
 if (new URLSearchParams(location.search).has("debug")) setTimeout(() => showDiag("debug"), 6000);
 
-// 地圖範圍往外取整到 0.005 度（約 500 公尺）：附近的畫面送出相同的請求，可以直接用 CDN 快取的結果
-const snapBox = b => [Math.floor(b.getWest() / .005) * .005, Math.floor(b.getSouth() / .005) * .005,
-  Math.ceil(b.getEast() / .005) * .005, Math.ceil(b.getNorth() / .005) * .005].map(v => v.toFixed(3)).join(",");
+// 地圖範圍往外取整：建物 0.005 度（約 500 公尺），災害圖層縮小時改用 0.02 度以提高 CDN 快取命中率
+const snapBox = (b, step = 0.005) => [Math.floor(b.getWest() / step) * step, Math.floor(b.getSouth() / step) * step,
+  Math.ceil(b.getEast() / step) * step, Math.ceil(b.getNorth() / step) * step].map(v => v.toFixed(3)).join(",");
 const EMPTY_FC = { type: "FeatureCollection", features: [] };
 let mapReady = false;
 map.on("load", () => { mapReady = true; syncZoomHint(); });
 let timer, bldgSeq = 0, bldgBox = "";
 async function loadBuildings() {
   if (!MAP_OK || !mapReady) return;
-  syncZoomHint();
   const seq = ++bldgSeq;
-  if (map.getZoom() < 15.5) { if (bldgBox) { map.getSource("bldg").setData(EMPTY_FC); bldgBox = ""; } return; }
-  const box = snapBox(map.getBounds());
-  if (box === bldgBox) return;
+  if (map.getZoom() < 15.5) {
+    bldgTruncated = false;
+    syncZoomHint();
+    if (bldgBox) { map.getSource("bldg").setData(EMPTY_FC); bldgIdsByUid.clear(); bldgIdsByAddr.clear(); bldgBox = ""; }
+    return;
+  }
+  const box = snapBox(map.getBounds(), 0.005);
+  if (box === bldgBox) { syncZoomHint(); return; }
   try {
     const r = await fetch(`/api/buildings?bbox=${box}`);
     if (!r.ok) return;
     const data = await r.json();
     if (seq !== bldgSeq) return;
+    indexBuildings(data);
     map.getSource("bldg").setData(data);
+    if (selectedUid) setBldgState("uid", selectedUid, { selected: true });
+    if (hoverTarget) setBldgState(hoverTarget.prop, hoverTarget.val, { hover: true });
+    bldgTruncated = !!data.truncated;
     bldgBox = box;
+    syncZoomHint();
   } catch (e) { console.error("建物載入失敗", e); }
 }
 function saveMapView() {
@@ -739,7 +776,7 @@ let hzTimer, hzSeq = 0;
 const hzDrawn = {};
 async function loadHazards() {
   if (!MAP_OK || !mapReady) return;
-  const seq = ++hzSeq, z = map.getZoom(), bbox = snapBox(map.getBounds());
+  const seq = ++hzSeq, z = map.getZoom(), bbox = snapBox(map.getBounds(), z < 14 ? 0.02 : 0.005);
   const jobs = HAZARDS.map(async h => {
     const on = hzOn.has(h.kind);
     for (const id of [`hz-${h.kind}`, `hz-${h.kind}-line`]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
@@ -749,7 +786,7 @@ async function loadHazards() {
       return true;
     }
     if (hzDrawn[h.kind]?.box === bbox) return hzDrawn[h.kind].tooLarge;
-    const r = await fetch(`/api/hazards?kind=${h.kind}&bbox=${bbox}`);
+    const r = await fetch(`/api/hazards?kind=${h.kind}&bbox=${bbox}`, { priority: "low" });
     if (!r.ok) throw new Error(`${h.kind} ${r.status}`);
     const data = await r.json();
     if (seq !== hzSeq) return false;
@@ -781,14 +818,15 @@ function announce(text) {
   requestAnimationFrame(() => { srStatus.textContent = msg; });
 }
 
-// ── 網址同步與區域統計導覽聯動 ──
+// ── 網址同步與區域統計導覽聯動（使用者主動切換時 pushState，支援瀏覽器上一頁／下一頁） ──
 const navStats = document.getElementById("navStats");
-function syncPageUrl(params, title, county, town) {
+function syncPageUrl(params, title, county, town, push = false) {
   const q = new URLSearchParams();
   for (const [k, val] of Object.entries(params)) if (val) q.set(k, val);
   const qs = q.toString();
   const nextUrl = `${location.pathname}${qs ? `?${qs}` : ""}`;
-  history.replaceState(null, "", nextUrl);
+  if (push && nextUrl !== location.pathname + location.search) history.pushState(null, "", nextUrl);
+  else history.replaceState(null, "", nextUrl);
   try { sessionStorage.setItem("lastQueryUrl", nextUrl); } catch {}
   document.title = title ? `${title} — 建物查詢平台` : "建物查詢平台";
   if (county) {
@@ -876,15 +914,17 @@ function setPin(r) {
   map.getSource("pin")?.setData(r ? { type: "Point", coordinates: [r.lon, r.lat] } : EMPTY_FC);
 }
 function select(uid) {
-  selectedUid = uid || "";
+  const next = uid || "";
+  if (selectedUid && selectedUid !== next) setBldgState("uid", selectedUid, { selected: false });
+  selectedUid = next;
   if (!mapReady) { map.once("load", () => select(selectedUid)); return; }
   const flt = selectedUid ? ["all", ["==", ["get", "uid"], selectedUid], GROUND_FILTER] : NONE_FILTER;
   map.setFilter("bldg-sel", flt);
   map.setFilter("bldg-sel-glow", flt);
-  applyBldgColors();
+  if (selectedUid) setBldgState("uid", selectedUid, { selected: true });
 }
 
-// ── 區域統計快取（走勢圖與「本區概況」共用，同區不重複抓） ──
+// ── 區域統計快取（走勢圖與「本區概況」共用，同區不重複抓；背景抓取採低優先權） ──
 const dashCache = new Map();
 async function getDashboard(county, town) {
   if (!county) return null;
@@ -892,14 +932,14 @@ async function getDashboard(county, town) {
   if (dashCache.has(key)) return dashCache.get(key);
   const p = new URLSearchParams({ county });
   if (town) p.set("town", town);
-  const prom = fetch(`/api/dashboard?${p}`).then(r => r.ok ? r.json() : null).catch(() => null);
+  const prom = fetch(`/api/dashboard?${p}`, { priority: "low" }).then(r => r.ok ? r.json() : null).catch(() => null);
   dashCache.set(key, prom);
   const d = await prom;
   if (!d) dashCache.delete(key);
   return d;
 }
 
-// ── 頂部風險摘要膠囊（Above the fold 一眼掌握災害命中情形） ──
+// ── 頂部風險摘要膠囊（Above the fold 一眼掌握天然災害與 COPE 工廠／鐵皮重點） ──
 const NOT_IN_ZONE = "未在範圍內", NO_MAP = "此區無圖資";
 const isHit = x => x && x !== NOT_IN_ZONE && x !== NO_MAP;
 function riskChipsHtml(r) {
@@ -917,11 +957,18 @@ function riskChipsHtml(r) {
   if (isHit(r.fault)) chips.push(`<a class="chip chip-danger" href="#risk-detail">活動斷層</a>`);
   if (isHit(r.landslide)) chips.push(`<a class="chip chip-danger" href="#risk-detail">山崩地滑</a>`);
   if (isHit(r.debris)) chips.push(`<a class="chip chip-danger" href="#risk-detail">土石流</a>`);
-  if (!chips.length) {
+  const naturalHit = chips.length > 0;
+  if (r.factory_hazard === "高") {
+    chips.push(`<a class="chip chip-danger" href="#risk-detail">高危害工廠${r.factory_flags ? `（${esc(r.factory_flags)}）` : ""}</a>`);
+  } else if (r.factory_hazard === "中") {
+    chips.push(`<a class="chip chip-warn" href="#risk-detail">中危害工廠</a>`);
+  }
+  if (r.shed_flag) chips.push(`<a class="chip chip-warn" href="#risk-detail">疑似鐵皮廠房</a>`);
+  if (!naturalHit) {
     const checked = [r.flood500, r.flood650, r.liquefaction, r.fault, r.landslide, r.debris].some(x => x === NOT_IN_ZONE);
     if (checked) chips.push(`<a class="chip chip-ok" href="#risk-detail">✓ 無已知災害潛勢</a>`);
   }
-  return chips.length ? `<div class="chips" aria-label="災害潛勢快覽">${chips.join("")}</div>` : "";
+  return chips.length ? `<div class="chips" aria-label="災害潛勢與風險快覽">${chips.join("")}</div>` : "";
 }
 
 const CONF_ICON = { "高": "✓", "中": "~", "低": "!", "待確認": "?", "無": "—" };
@@ -970,7 +1017,12 @@ function renderCard(r, opts = {}) {
   const belowTxt = r.floors_below != null ? `地下 ${esc(r.floors_below)} 層` : "";
   const showRisk = isBldg || (r.normalized && r.confidence !== "待確認");
   const shareUrl = location.href;
-  const age = r.year ? `${new Date().getFullYear() - r.year} 年（${esc(r.year_kind || "年份")} ${esc(r.year)}）` : "—";
+  const curYear = new Date().getFullYear();
+  const age = r.year
+    ? (r.year > curYear
+      ? `尚未完工（${esc(r.year_kind || "預計")} ${esc(r.year)}）`
+      : `${curYear - r.year} 年（${esc(r.year_kind || "年份")} ${esc(r.year)}）`)
+    : "—";
   const bldgName = r.name || bldg?.name || "";
 
   let addrHtml = "";
@@ -1067,7 +1119,7 @@ async function showBuilding(uid, fly = false) {
   if (seq !== resultSeq) return;
   const first = (b.addresses || [])[0];
   const addr = first ? `${b.county || ""}${first}` : (b.name || `地圖建物 ${uid}`);
-  syncPageUrl({ bldg: uid }, b.name || first || "建物詳情", b.county, b.town);
+  syncPageUrl({ bldg: uid }, b.name || first || "建物詳情", b.county, b.town, fly !== "init" && fly !== "pop");
   if (fly && b.lon != null && b.lat != null) {
     const near = savedView && Math.hypot(savedView.center[0] - b.lon, savedView.center[1] - b.lat) < 0.005;
     if (fly === "init") { if (!near) map.jumpTo({ center: [b.lon, b.lat], zoom: focusZoom(17.5), pitch: focusPitch() }); }
@@ -1095,7 +1147,7 @@ async function doLookup(q, via) {
   const seq = ++resultSeq;
   showLoading();
   let resp;
-  try { resp = await fetch(`/api/lookup?q=${encodeURIComponent(q)}${via && via !== "init" ? `&via=${via}` : ""}`); }
+  try { resp = await fetch(`/api/lookup?q=${encodeURIComponent(q)}${via && via !== "init" && via !== "pop" ? `&via=${via}` : ""}`); }
   catch { if (seq === resultSeq) netError(); return; }
   if (seq !== resultSeq) return;
   if (!resp.ok) { await showError(resp, seq); return; }
@@ -1108,7 +1160,7 @@ async function doLookup(q, via) {
     : uid ? await fetch(`/api/building/${encodeURIComponent(uid)}`).then(x => x.ok ? x.json() : null).catch(() => null) : null;
   if (seq !== resultSeq) return;
   const fullQ = r.normalized ? (r.county && !r.normalized.startsWith(r.county) ? `${r.county}${r.town || ""}${r.normalized}` : r.normalized) : q;
-  syncPageUrl({ q: fullQ }, fullQ, r.county, r.town);
+  syncPageUrl({ q: fullQ }, fullQ, r.county, r.town, via !== "init" && via !== "pop");
   setPin(r.lon != null ? r : null);
   if (r.lon != null) {
     const view = viewOf(r, bldg);
@@ -1146,9 +1198,10 @@ document.querySelector(".examples").addEventListener("click", e => {
   doLookup(q, "type");
 });
 
-// ── 打字時的模糊搜尋建議（/api/suggest，支援完整 ARIA combobox 與鍵盤捲動跟隨） ──
+// ── 打字時的模糊搜尋建議（/api/suggest，支援完整 ARIA combobox、鍵盤捲動跟隨、AbortController 與短期快取） ──
 const qEl = document.getElementById("q"), suggEl = document.getElementById("sugg");
-let suggItems = [], suggOn = -1, suggTimer, suggSeq = 0;
+let suggItems = [], suggOn = -1, suggTimer, suggSeq = 0, suggAbort = null;
+const suggCache = new Map();
 function sgHtml(x, i) {
   const dot = x.has ? `<span class="dot" aria-hidden="true">●</span> ` : "";
   return `<button type="button" class="sg" role="option" id="sg-${i}" aria-selected="false" data-text="${esc(x.kind === "name" ? x.addr : x.text)}" data-kind="${esc(x.kind)}">${dot}${esc(x.text)}`
@@ -1160,20 +1213,32 @@ function hideSugg() {
   qEl.setAttribute("aria-expanded", "false");
   qEl.removeAttribute("aria-activedescendant");
 }
-let lastSubmitted = "";
-async function updateSugg() {
-  const q = qEl.value.trim();
-  if (q.length < 2 || q === lastSubmitted) { hideSugg(); return; }
-  const seq = ++suggSeq;
-  const resp = await fetch(`/api/suggest?q=${encodeURIComponent(q)}`).catch(() => null);
-  if (!resp?.ok) { hideSugg(); return; }
-  const items = await resp.json();
-  if (seq !== suggSeq) return;
+function renderSugg(items) {
   suggItems = items; suggOn = -1;
   suggEl.innerHTML = items.map(sgHtml).join("");
   suggEl.hidden = !items.length;
   qEl.setAttribute("aria-expanded", String(items.length > 0));
   qEl.removeAttribute("aria-activedescendant");
+}
+let lastSubmitted = "";
+async function updateSugg() {
+  const q = qEl.value.trim();
+  if (suggAbort) { suggAbort.abort(); suggAbort = null; }
+  if (q.length < 2 || q === lastSubmitted) { hideSugg(); return; }
+  if (suggCache.has(q)) { renderSugg(suggCache.get(q)); return; }
+  const seq = ++suggSeq;
+  const ctrl = new AbortController();
+  suggAbort = ctrl;
+  let resp;
+  try { resp = await fetch(`/api/suggest?q=${encodeURIComponent(q)}`, { signal: ctrl.signal }); }
+  catch (err) { if (err?.name !== "AbortError") hideSugg(); return; }
+  if (suggAbort === ctrl) suggAbort = null;
+  if (!resp?.ok) { hideSugg(); return; }
+  const items = await resp.json();
+  if (suggCache.size >= 60) suggCache.delete(suggCache.keys().next().value);
+  suggCache.set(q, items);
+  if (seq !== suggSeq) return;
+  renderSugg(items);
 }
 function chooseSugg(text, kind) {
   qEl.value = text; syncClear();
@@ -1184,9 +1249,9 @@ function chooseSugg(text, kind) {
 }
 const qClear = document.getElementById("qClear");
 const syncClear = () => { qClear.hidden = !qEl.value; };
-qEl.addEventListener("input", () => { syncClear(); clearTimeout(suggTimer); suggTimer = setTimeout(updateSugg, 200); });
+qEl.addEventListener("input", () => { syncClear(); clearTimeout(suggTimer); suggTimer = setTimeout(updateSugg, 250); });
 qClear.addEventListener("click", () => {
-  clearTimeout(suggTimer); suggSeq++;
+  clearTimeout(suggTimer); suggSeq++; if (suggAbort) { suggAbort.abort(); suggAbort = null; }
   qEl.value = ""; lastSubmitted = ""; hideSugg(); syncClear(); qEl.focus();
 });
 qEl.addEventListener("keydown", e => {
@@ -1245,7 +1310,7 @@ function neighbor(r) {
 }
 function code(x) {
   if (x == null) return `<span class="rx">—（樓層未知）</span>`;
-  return x.startsWith("應設") ? `<span class="rz">${esc(x)}</span>` : `<span class="rn">${esc(x)}</span>`;
+  return x.startsWith("應設") ? `<span class="rc">${esc(x)}</span>` : `<span class="rn">${esc(x)}</span>`;
 }
 function riskHtml(r) {
   const flood = d => d && d !== NOT_IN_ZONE && d !== NO_MAP ? `${d} 公尺` : d;
@@ -1307,7 +1372,7 @@ function tradesHtml(r) {
 
 // ── 單價走勢圖（散點也可滑過／點擊檢視該筆日期、樓層、單價與總價） ──
 const MIN_TREND = 3, TREND_FROM = 2013;
-const median = a => { const v = [...a].sort((x, y) => x - y), m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
+const median = a => { const v = a.toSorted((x, y) => x - y), m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
 const wanPing = v => `${(v / 1e4).toFixed(v >= 1e6 ? 0 : 1)} 萬`;
 async function tradeChart(cardEl, r) {
   const box = cardEl.querySelector(".tchart");
@@ -1549,12 +1614,13 @@ tablist.addEventListener("keydown", e => {
 const bldgTip = document.getElementById("bldgTip");
 function setHover(next) {
   if (hoverTarget?.prop === next?.prop && hoverTarget?.val === next?.val) return;
+  if (hoverTarget) setBldgState(hoverTarget.prop, hoverTarget.val, { hover: false });
   hoverTarget = next;
   if (!MAP_OK || !mapReady) return;
   const flt = next && !(next.prop === "uid" && next.val === selectedUid)
     ? ["all", ["==", ["get", next.prop], next.val], GROUND_FILTER] : NONE_FILTER;
   map.setFilter("bldg-hover", flt);
-  applyBldgColors();
+  if (next) setBldgState(next.prop, next.val, { hover: true });
 }
 const hideTip = () => { bldgTip.hidden = true; setHover(null); };
 if (MAP_OK) {
@@ -1621,14 +1687,45 @@ if (initQ) {
   try { sessionStorage.removeItem("lastQueryUrl"); } catch {}
 }
 
-fetch("/api/stats").then(r => r.json()).then(rows => {
-  const pct = x => `${(x * 100).toFixed(0)}%`;
-  document.getElementById("stats").innerHTML =
-    `<thead><tr><th scope="col">縣市</th><th scope="col" class="n">門牌號</th><th scope="col" class="n">實價</th><th scope="col" class="n">高＋中</th><th scope="col" class="n">任一</th></tr></thead><tbody>`
-    + rows.map(s => `<tr><td>${esc(s.county)}</td><td class="n">${s.addresses.toLocaleString()}</td>`
-      + `<td class="n">${pct(s.by_trade)}</td><td class="n">${pct(s.high_mid)}</td><td class="n">${pct(s.any_floor)}</td></tr>`).join("")
-    + `<tr><td colspan="5" class="hint">實價＝該門牌自己有實價登錄；高＋中＝含同棟、同巷、附近一致的推估；任一＝再含低信心（建物圖、不一致的同棟、附近七成以上一致、同路一致）</td></tr></tbody>`;
-}).catch(() => {});
+// ── 瀏覽器上一頁／下一頁歷程同步 ──
+window.addEventListener("popstate", () => {
+  const p = new URLSearchParams(location.search);
+  const q = p.get("q")?.trim();
+  const bldg = p.get("bldg")?.trim();
+  if (q) {
+    setTab("type", false);
+    qEl.value = q; lastSubmitted = q; syncClear(); hideSugg();
+    doLookup(q, "pop");
+  } else if (bldg) {
+    showBuilding(bldg, "pop");
+  } else {
+    resultSeq++;
+    document.getElementById("result").replaceChildren();
+    setPin(null);
+    select("");
+    document.title = "建物查詢平台";
+    navStats.href = "/stats";
+  }
+});
+
+// ── 延遲載入各縣市涵蓋率：使用者展開時才抓（低優先權），不在首頁載入時多打一次 API ──
+let statsLoaded = false;
+const statsFold = document.getElementById("statsFold");
+statsFold.addEventListener("toggle", () => {
+  if (!statsFold.open || statsLoaded) return;
+  statsLoaded = true;
+  fetch("/api/stats", { priority: "low" }).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(rows => {
+    const pct = x => `${(x * 100).toFixed(0)}%`;
+    document.getElementById("stats").innerHTML =
+      `<thead><tr><th scope="col">縣市</th><th scope="col" class="n">門牌號</th><th scope="col" class="n">實價</th><th scope="col" class="n">高＋中</th><th scope="col" class="n">任一</th></tr></thead><tbody>`
+      + rows.map(s => `<tr><td>${esc(s.county)}</td><td class="n">${s.addresses.toLocaleString()}</td>`
+        + `<td class="n">${pct(s.by_trade)}</td><td class="n">${pct(s.high_mid)}</td><td class="n">${pct(s.any_floor)}</td></tr>`).join("")
+      + `<tr><td colspan="5" class="hint">實價＝該門牌自己有實價登錄；高＋中＝含同棟、同巷、附近一致的推估；任一＝再含低信心（建物圖、不一致的同棟、附近七成以上一致、同路一致）</td></tr></tbody>`;
+  }).catch(() => {
+    statsLoaded = false;
+    document.getElementById("stats").innerHTML = `<tbody><tr><td class="hint">載入失敗，請稍後再展開重試</td></tr></tbody>`;
+  });
+});
 </script>
 </body>
 </html>

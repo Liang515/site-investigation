@@ -209,3 +209,42 @@ def test_model_landmark_skips_nearby_floor_estimate(monkeypatch):
     model = server._osm_building("osm:model", risk=False)
     assert model["floors_above"] is None and "沒有公開的樓層資料" in model["note"]
     assert server._osm_building("osm:plain", risk=False)["floors_above"] == 12
+
+
+def test_api_buildings_without_osm_table(monkeypatch):
+    """沒有 osm_buildings 表時不應拋 UnboundLocalError，且回傳合法 GeoJSON Response。"""
+    import json
+
+    con = duckdb.connect()
+    con.execute("""CREATE TABLE buildings (uid VARCHAR, floors_above INT, source VARCHAR,
+                   minlon DOUBLE, maxlon DOUBLE, minlat DOUBLE, maxlat DOUBLE, wkb BLOB, annex BOOLEAN)""")
+    con.execute("CREATE TABLE addresses (county VARCHAR, town VARCHAR, base VARCHAR, lon DOUBLE, lat DOUBLE, bldg_uid VARCHAR)")
+    con.execute("CREATE TABLE door_trade (county VARCHAR, town VARCHAR, base VARCHAR, floors INT)")
+    monkeypatch.setattr(server, "_cur", con.cursor)
+    server._has_table.cache_clear()
+    server._has_column.cache_clear()
+    try:
+        resp = api_buildings("121.50,25.00,121.51,25.01")
+        data = json.loads(resp.body)
+        assert data == {"type": "FeatureCollection", "features": [], "truncated": False}
+    finally:
+        server._has_table.cache_clear()
+        server._has_column.cache_clear()
+
+
+def test_osm_building_prefers_osm_meta(monkeypatch):
+    """存在 osm_meta 時優先讀 osm_meta（依 uid 排序、不含 wkb），點建物不需掃 40 MB osm_buildings。"""
+    con = duckdb.connect()
+    con.execute("""CREATE TABLE osm_meta (uid VARCHAR, name VARCHAR, building VARCHAR, levels INT, trade_floors INT,
+                   height DOUBLE, minlon DOUBLE, maxlon DOUBLE, minlat DOUBLE, maxlat DOUBLE,
+                   curated_floors INT, permit_floors INT)""")
+    con.execute("CREATE TABLE door_osm (osm_uid VARCHAR, county VARCHAR, town VARCHAR, base VARCHAR)")
+    con.execute("INSERT INTO osm_meta VALUES ('osm:77', '測試大樓', 'yes', 10, 12, NULL, 121.5, 121.5, 25, 25, NULL, NULL)")
+    con.execute("INSERT INTO door_osm VALUES ('osm:77', '臺北市', '信義區', '市府路1號')")
+    monkeypatch.setattr(server, "_cur", con.cursor)
+    server._has_table.cache_clear()
+    try:
+        got = server._osm_building("osm:77", risk=False)
+        assert got["floors_above"] == 12 and got["name"] == "測試大樓" and got["n_units"] == 1
+    finally:
+        server._has_table.cache_clear()

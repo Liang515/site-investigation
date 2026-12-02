@@ -22,13 +22,13 @@ from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 import duckdb
-from fastapi import FastAPI, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
 if TYPE_CHECKING:
     import pandas as pd
 
-from sitefloor import feedback, firecode, popularity, stats, usage
+from sitefloor import feedback, firecode, stats, usage
 from sitefloor import lookup as lookup_mod
 from sitefloor.db import connect
 from sitefloor.lookup import (
@@ -74,14 +74,18 @@ def _client_ip(request: Request) -> str:
             or (request.client.host if request.client else "?"))
 
 
+_HITS_MAX_KEYS = 2000
+
+
 @app.middleware("http")
 async def rate_limit(request: Request, call_next):
     path = request.url.path
     rule = next(((p, lim) for p, lim in RATE_LIMITS.items() if path.startswith(p)), None)
     if rule:
         prefix, (n, window) = rule
-        q = _hits[(_client_ip(request), prefix)]
+        key = (_client_ip(request), prefix)
         now = time.monotonic()
+        q = _hits[key]
         while q and now - q[0] > window:
             q.popleft()
         if len(q) >= n:
@@ -89,6 +93,11 @@ async def rate_limit(request: Request, call_next):
             return JSONResponse({"detail": f"查詢太頻繁，請 {wait} 秒後再試"}, status_code=429,
                                 headers={"Retry-After": str(wait)})
         q.append(now)
+        if len(_hits) > _HITS_MAX_KEYS:
+            stale = [k for k, dq in _hits.items()
+                     if not dq or now - dq[-1] > RATE_LIMITS.get(k[1], (0, 3600))[1]]
+            for k in stale:
+                del _hits[k]
     return await call_next(request)
 con = connect()
 
@@ -294,13 +303,21 @@ def _send_feedback(fb: dict, cfg: dict) -> int:
     return sent
 
 
+def _track(bg: BackgroundTasks | None, fields: dict[str, int], uid: str | None = None) -> None:
+    """合併使用次數與建物熱度為單次 Upstash pipeline；經 FastAPI 呼叫時交由 BackgroundTasks 避免執行緒被凍結。"""
+    if bg is not None:
+        bg.add_task(usage.record_sync, fields, uid)
+    else:
+        usage.record(fields, uid)
+
+
 @app.post("/api/event", status_code=204)
-async def api_event(request: Request):
+async def api_event(request: Request, bg: BackgroundTasks = None):
     """只發生在瀏覽器的動作（例：定位）：只收 usage.EVENTS 裡的名稱，只加次數。"""
     name = (await request.body()).decode(errors="ignore").strip()
     if name not in usage.EVENTS:
         raise HTTPException(400, "未知的事件")
-    usage.record({f"ev:{name}": 1})
+    _track(bg, {f"ev:{name}": 1})
 
 
 @app.get("/api/cron/weekly")
@@ -469,13 +486,19 @@ def _project_name(cur, county: str | None, town: str | None, bases: list[str]) -
     return row[0] if row else None
 
 
+@lru_cache(maxsize=1)
+def _covered() -> set[str]:
+    return {c for (c,) in _cur().execute(
+        "SELECT county FROM addresses UNION SELECT county FROM trades").fetchall()}
+
+
 @app.get("/api/lookup")
-def api_lookup(q: str, via: str | None = None):
+def api_lookup(q: str, via: str | None = None, bg: BackgroundTasks = None):
     cur = _cur()
-    r = lookup(cur, q)
+    r = lookup(cur, q, covered=_covered(), use_osm_meta=_has_table("osm_meta"),
+               has_price=_has_column("trades", "total_price"))
     uid = r.get("osm_uid") or r.get("bldg_uid")
-    popularity.incr(uid)  # 只記建物被查次數
-    usage.record(usage.lookup_fields(r, via))  # 每天各項次數（不記地址）
+    _track(bg, usage.lookup_fields(r, via), uid)  # 單次 pipeline 記每天各項次數與建物熱度（不記地址）
     # 建物資料一起回傳，網頁不用等查詢結果回來再發第二個請求
     try:
         bldg = _building(uid, risk=False) if uid else None  # 卡片用不到整棟的風險資訊與成交紀錄
@@ -554,8 +577,15 @@ def _parse_bbox(bbox: str, span: float) -> tuple[float, float, float, float] | N
     return x0, y0, x1, y1
 
 
-def _feature(i: int, geom: dict, **props) -> dict:
-    return {"type": "Feature", "id": i, "properties": props, "geometry": geom}
+def _feature_json(i: int, geom_json: str, **props) -> str:
+    """直接組 GeoJSON Feature 字串，省去 shapely.to_geojson → json.loads → json.dumps 的雙重編解碼。"""
+    p = json.dumps(props, ensure_ascii=False, separators=(",", ":"))
+    return f'{{"type":"Feature","id":{i},"properties":{p},"geometry":{geom_json}}}'
+
+
+def _fc_response(feats: list[str], truncated: bool) -> Response:
+    body = f'{{"type":"FeatureCollection","features":[{",".join(feats)}],"truncated":{"true" if truncated else "false"}}}'
+    return Response(content=body, media_type="application/json")
 
 
 @app.get("/api/buildings")
@@ -575,6 +605,7 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
     osm: list[tuple] = []  # (uid, floors, height, name, geom)
     real_h: dict[str, float] = {}
     trusted: set[str] = set()
+    osm_only: set[str] = set()
     has_osm = _has_table("osm_buildings")
     if has_osm:
         rows = _cur().execute(f"""
@@ -600,7 +631,7 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
     truncated = len(rows) > MAX_BUILDINGS
     city, drop_osm = resolve_overlaps(osm, [(u, f, src, shapely.from_wkb(w)) for u, f, src, w in rows[:MAX_BUILDINGS]],
                                       set(MODELS), trusted, TP_PERMIT_SOURCE, osm_only)
-    feats: list[dict] = []
+    feats: list[str] = []
     # OSM 分棟（building:part）：分棟各用自己的高度畫，外框只畫扣掉分棟的部分；有手工模型的地標
     # 塔樓改畫模型、外框剩下的部分不畫
     parts: dict[str, list] = defaultdict(list)
@@ -621,24 +652,25 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
         for lv, mlv, ph, mh, pg, pu in parts.get(u, []):
             lv = part_fix.get(pu, lv)
             base, top = part_extent(lv, mlv, None if pu in part_fix else ph, mh, f)
-            feats.append(_feature(len(feats), json.loads(shapely.to_geojson(pg)), uid=pu, floors=lv or f,
-                                  h=top, base=base, name=name, src="osm_part"))
+            feats.append(_feature_json(len(feats), shapely.to_geojson(pg), uid=pu, floors=lv or f,
+                                       h=top, base=base, name=name, src="osm_part"))
         if u in MODELS:
             mf = f if f is not None else MODEL_FLOORS.get(u)
             for ring, z0, z1 in MODELS[u](g):
                 coords = ring if isinstance(ring[0][0], list) else [ring]  # 有中庭：[外圈, 中庭…]
-                feats.append(_feature(len(feats), {"type": "Polygon", "coordinates": coords}, uid=u, floors=mf,
-                                      h=z1, base=z0, name=name, src="model"))
+                geom = json.dumps({"type": "Polygon", "coordinates": coords}, separators=(",", ":"))
+                feats.append(_feature_json(len(feats), geom, uid=u, floors=mf,
+                                           h=z1, base=z0, name=name, src="model"))
             continue
         if parts.get(u):
             g = shapely.difference(g, shapely.union_all([p[4] for p in parts[u]]))
             if g.is_empty or g.area == 0:
                 continue
-        feats.append(_feature(len(feats), json.loads(shapely.to_geojson(g)), uid=u, floors=f,
-                              h=real_h.get(u) or extrude_height(f, h), name=name, src="osm"))
+        feats.append(_feature_json(len(feats), shapely.to_geojson(g), uid=u, floors=f,
+                                   h=real_h.get(u) or extrude_height(f, h), name=name, src="osm"))
     for u, f, g in city:
-        feats.append(_feature(len(feats), json.loads(shapely.to_geojson(g)), uid=u, floors=f,
-                              h=f * FLOOR_M if f else None, src="city"))
+        feats.append(_feature_json(len(feats), shapely.to_geojson(g), uid=u, floors=f,
+                                   h=f * FLOOR_M if f else None, src="city"))
     # 沒有任何外框的門牌：有實價總樓層就畫成小方柱
     # 門牌所在的 OSM 建物已經有樓層（會畫出來）才不畫方柱；樓層未知的 OSM 外框裡仍畫方柱
     in_osm = """AND NOT EXISTS (SELECT 1 FROM door_osm o JOIN osm_buildings ob ON ob.uid = o.osm_uid
@@ -666,9 +698,10 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
         dx = half / math.cos(math.radians(lat))
         ring = [[lon - dx, lat - half], [lon + dx, lat - half], [lon + dx, lat + half], [lon - dx, lat + half],
                 [lon - dx, lat - half]]
-        feats.append(_feature(len(feats), {"type": "Polygon", "coordinates": [ring]}, uid=None, floors=f,
-                              h=f * FLOOR_M, addr=addr, pillar=True, src="pillar"))
-    return {"type": "FeatureCollection", "features": feats, "truncated": truncated}
+        geom = json.dumps({"type": "Polygon", "coordinates": [ring]}, separators=(",", ":"))
+        feats.append(_feature_json(len(feats), geom, uid=None, floors=f,
+                                   h=f * FLOOR_M, addr=addr, pillar=True, src="pillar"))
+    return _fc_response(feats, truncated)
 
 
 # ── 災害潛勢圖層（sitefloor/risk.py 的 hazard_zones）：地圖上可開關，依畫面範圍回傳 ──
@@ -693,9 +726,9 @@ def api_hazards(kind: str = Query(...), bbox: str = Query(..., description="minl
         SELECT value, rank, wkb FROM hazard_zones
         WHERE kind = ? AND maxlon >= ? AND minlon <= ? AND maxlat >= ? AND minlat <= ?
         ORDER BY rank DESC LIMIT {MAX_ZONES + 1}""", [kind, x0, x1, y0, y1]).fetchall()
-    feats = [_feature(i, json.loads(shapely.to_geojson(shapely.from_wkb(w))), value=v, rank=r)
+    feats = [_feature_json(i, shapely.to_geojson(shapely.from_wkb(w)), value=v, rank=r)
              for i, (v, r, w) in enumerate(rows[:MAX_ZONES])]
-    return {"type": "FeatureCollection", "features": feats, "truncated": len(rows) > MAX_ZONES}
+    return _fc_response(feats, len(rows) > MAX_ZONES)
 
 
 NEAR_DOOR_M = 100  # 建物沒有門牌時，用這個距離內最近的門牌判斷建物風險資訊
@@ -715,44 +748,49 @@ def _door_uids(uid: str) -> list[str]:
     return [u for (u,) in same] or [uid]
 
 
-def _building_doors(uid: str, lon, lat) -> tuple[pd.DataFrame, str | None]:
+def _building_doors(uid: str, lon, lat, *, uids: list[str] | None = None) -> tuple[list[tuple], str | None]:
     """棟內門牌（含座標），供建物風險資訊用；沒有就找 NEAR_DOOR_M 內最近的門牌。回傳 (門牌, 說明)。"""
     cur = _cur()
     if uid.startswith(OSM_TABLE):
         sql = """SELECT o.county, o.town, o.base, avg(a.lon) AS lon FROM door_osm o
                  LEFT JOIN addresses a USING (county, town, base) WHERE o.osm_uid = ? GROUP BY ALL LIMIT 200"""
+        arg = uid
     else:
         sql = """SELECT county, town, base, avg(lon) AS lon FROM addresses WHERE list_contains(?, bldg_uid)
                  GROUP BY ALL LIMIT 200"""
-    doors = cur.execute(sql, [uid if uid.startswith(OSM_TABLE) else _door_uids(uid)]).df()
-    if not doors.empty or lon is None or lat is None:
+        arg = uids if uids is not None else _door_uids(uid)
+    doors = cur.execute(sql, [arg]).fetchall()
+    if doors or lon is None or lat is None:
         return doors, None
     d = NEAR_DOOR_M / 111_000
     near = cur.execute("""
-        SELECT county, town, base, lon, (lon - ?) * (lon - ?) * 0.82 + (lat - ?) * (lat - ?) AS d2 FROM addresses
-        WHERE lon BETWEEN ? AND ? AND lat BETWEEN ? AND ? AND town IS NOT NULL ORDER BY d2 LIMIT 1""",
-        [lon, lon, lat, lat, lon - d, lon + d, lat - d, lat + d]).df()
-    if near.empty:
-        return near, None
-    n = near.iloc[0]
-    return near[["county", "town", "base", "lon"]], f"這棟建物沒有門牌，建物風險資訊依最近的門牌（{n.town}{n.base}）判斷"
+        SELECT county, town, base, lon FROM addresses
+        WHERE lon BETWEEN ? AND ? AND lat BETWEEN ? AND ? AND town IS NOT NULL
+        ORDER BY (lon - ?) * (lon - ?) * 0.82 + (lat - ?) * (lat - ?) LIMIT 1""",
+        [lon - d, lon + d, lat - d, lat + d, lon, lon, lat, lat]).fetchone()
+    if not near:
+        return [], None
+    return [near], f"這棟建物沒有門牌，建物風險資訊依最近的門牌（{near[1]}{near[2]}）判斷"
 
 
-def _with_risk(out: dict) -> dict:
-    import pandas as pd
-
-    doors, note = _building_doors(out["uid"], out.get("lon"), out.get("lat"))
+def _with_risk(out: dict, *, uids: list[str] | None = None) -> dict:
+    doors, note = _building_doors(out["uid"], out.get("lon"), out.get("lat"), uids=uids)
     out.update(building_risk(_cur(), doors))
     out.update(firecode.required(out.get("floors_above")))
     out["shed_flag"] = firecode.shed(out.get("structure"), out.get("floors_above"), out.get("btype"), out.get("usage"),
                                      out.get("factory_n"))
-    towns = doors.town.dropna() if "town" in doors else pd.Series(dtype=object)
-    if not out.get("town") and len(towns):  # 價格圖比較同鄉鎮行情用
-        out["town"] = towns.mode().iloc[0]
+    towns = [d[1] for d in doors if d[1]]
+    if not out.get("town") and towns:  # 價格圖比較同鄉鎮行情用
+        counts: dict[str, int] = {}
+        for t in towns:
+            counts[t] = counts.get(t, 0) + 1
+        top = max(counts.values())
+        out["town"] = min(t for t, c in counts.items() if c == top)
     if note:
         out["risk_note"] = note
     else:  # 棟內門牌的成交紀錄（借用最近門牌時不列，那不是這棟的）
-        out["trades"] = trade_records(_cur(), doors.fillna({"town": ""}))
+        out["trades"] = trade_records(_cur(), [(d[0], d[1] or "", d[2]) for d in doors],
+                                      has_price=_has_column("trades", "total_price"))
     return out
 
 
@@ -766,7 +804,7 @@ def _floors_from_doors(full_addrs: list[str]) -> dict | None:
         return None
     import pandas as pd
 
-    res = lookup_many(_cur(), full_addrs)
+    res = lookup_many(_cur(), full_addrs, covered=_covered(), use_osm_meta=_has_table("osm_meta"))
     res = res[res.floors_above.notna() & res.confidence.isin(list(_CONF_RANK))]
     if res.empty:
         return None
@@ -804,19 +842,23 @@ def _osm_part(uid: str, risk: bool = True) -> dict:
 
 def _osm_building(uid: str, risk: bool = True) -> dict:
     cur = _cur()
-    r = cur.execute("""SELECT uid, name, building, levels, trade_floors, height,
+    osm_tbl = "osm_meta" if _has_table("osm_meta") else "osm_buildings"
+    r = cur.execute(f"""SELECT uid, name, building, levels, trade_floors, height,
                        (minlon + maxlon) / 2, (minlat + maxlat) / 2, curated_floors, permit_floors
-                       FROM osm_buildings WHERE uid = ?""", [uid]).fetchone()
+                       FROM {osm_tbl} WHERE uid = ?""", [uid]).fetchone()
     if not r:
         if cur.execute("SELECT count(*) FROM osm_parts WHERE uid = ?", [uid]).fetchone()[0]:
             return _osm_part(uid, risk)
         raise HTTPException(404)
     u, name, _btype, levels, tf, h, lon, lat, cf, pf = r
-    door_rows = cur.execute("SELECT town, base FROM door_osm WHERE osm_uid = ? ORDER BY 1, 2 LIMIT 30", [uid]).fetchall()
-    addrs = [t + b for t, b in door_rows]
-    n, county = cur.execute("SELECT count(*), any_value(county) FROM door_osm WHERE osm_uid = ?", [uid]).fetchone()
+    door_rows = cur.execute(
+        "SELECT county, town, base, count(*) OVER () FROM door_osm WHERE osm_uid = ? ORDER BY 2, 3 LIMIT 30",
+        [uid]).fetchall()
+    addrs = [t + b for _, t, b, _ in door_rows]
+    n = int(door_rows[0][3]) if door_rows else 0
+    county = door_rows[0][0] if door_rows else None
     if not name and door_rows and county:
-        name = _project_name(cur, county, door_rows[0][0], [b for _, b in door_rows])
+        name = _project_name(cur, county, door_rows[0][1], [b for _, _, b, _ in door_rows])
     below = year = None
     if cf is not None:  # 人工校正的地下樓層、竣工年
         below, year = cur.execute(
@@ -840,8 +882,7 @@ def _osm_building(uid: str, risk: bool = True) -> dict:
            "note": "；".join(note), "osm": True, "county": county, "name": name}
     # 有手工模型的地標：外型與高度是照實物畫的，不拿附近門牌的推估樓層蓋上去（地圖 Hover 也是顯示樓層未知）
     if known_floors is None and u not in MODELS:
-        full = [c + t + b for c, t, b in cur.execute(
-            "SELECT county, town, base FROM door_osm WHERE osm_uid = ? ORDER BY town, base LIMIT 30", [uid]).fetchall()]
+        full = [c + t + b for c, t, b, _ in door_rows]
         if d := _floors_from_doors(full):
             out.update({k: d[k] for k in ("floors_above", "floors_below", "source")})
             out["note"] = "；".join(x for x in [d["note"], name] if x)
@@ -849,9 +890,8 @@ def _osm_building(uid: str, risk: bool = True) -> dict:
 
 
 @app.get("/api/building/{uid}")
-def api_building(uid: str):
-    popularity.incr(uid)
-    usage.record({"building": 1})
+def api_building(uid: str, bg: BackgroundTasks = None):
+    _track(bg, {"building": 1}, uid)
     return _building(uid)
 
 
@@ -864,32 +904,34 @@ def _building(uid: str, risk: bool = True) -> dict:
     if uid.startswith(OSM_TABLE):
         return _osm_building(uid, risk)
     cur = _cur()
-    row = cur.execute("""SELECT uid, county, source, floors_above, floors_below, structure, btype,
-                         year, year_kind, lon, lat FROM buildings WHERE uid = ?""", [uid]).fetchone()
+    has_annex = _has_column("buildings", "annex")
+    annex_col = ", annex" if has_annex else ""
+    row = cur.execute(f"""SELECT uid, county, source, floors_above, floors_below, structure, btype,
+                          year, year_kind, lon, lat{annex_col} FROM buildings WHERE uid = ?""", [uid]).fetchone()
     if row is None:
         raise HTTPException(404)
+    is_annex = bool(row[-1]) if has_annex else False
     uids = _door_uids(uid)
     door_rows = cur.execute("""
-        SELECT DISTINCT town, base FROM addresses WHERE list_contains(?, bldg_uid) ORDER BY 1, 2 LIMIT 30
+        SELECT county, town, base, sum(count(*)) OVER () FROM addresses
+        WHERE list_contains(?, bldg_uid) GROUP BY county, town, base ORDER BY 2, 3 LIMIT 30
     """, [uids]).fetchall()
-    addrs = [t + b for t, b in door_rows]
-    n = cur.execute("SELECT count(*) FROM addresses WHERE list_contains(?, bldg_uid)", [uids]).fetchone()[0]
+    addrs = [t + b for _, t, b, _ in door_rows]
+    n = int(door_rows[0][3]) if door_rows else 0
     out = {k: (None if isinstance(v, float) and math.isnan(v) else v) for k, v in zip(_BLDG_COLS, row)}
-    name = _project_name(cur, out.get("county"), door_rows[0][0] if door_rows else None, [b for _, b in door_rows])
+    name = _project_name(cur, out.get("county"), door_rows[0][1] if door_rows else None, [b for _, _, b, _ in door_rows])
     out.update(addresses=addrs, n_units=n, name=name)
-    if _has_column("buildings", "annex") and cur.execute("SELECT annex FROM buildings WHERE uid = ?", [uid]).fetchone()[0]:
+    if is_annex:
         out["note"] = (f"同一張建照拆出來的附屬小外框；套繪圖記的 {out['floors_above']} 層是整張建照的最高樓層，"
                        "不是這塊的樓層")
         out["floors_above"] = None
-        return _with_risk(out) if risk else out
+        return _with_risk(out, uids=uids) if risk else out
     if out.get("floors_above") is None:
-        full = [c + t + b for c, t, b in cur.execute(
-            "SELECT DISTINCT county, town, base FROM addresses WHERE list_contains(?, bldg_uid) ORDER BY 2, 3 LIMIT 30",
-            [uids]).fetchall()]
+        full = [c + t + b for c, t, b, _ in door_rows]
         if d := _floors_from_doors(full):
             out.update({k: d[k] for k in ("floors_above", "floors_below", "source")})
             out["note"] = d["note"]
-    return _with_risk(out) if risk else out
+    return _with_risk(out, uids=uids) if risk else out
 
 
 # ── 用選的查地址：縣市 → 鄉鎮市區 → 路街 → 巷弄 → 門牌號 ──

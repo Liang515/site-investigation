@@ -28,6 +28,7 @@ from sitefloor.address import parse
 RAW = Path("data/raw/factory")
 INDEX_URL = "https://www.ida.gov.tw/opendata/02/SDD6569.csv"
 ZIP = RAW / "factories.zip"
+STATE = RAW / "source.txt"
 
 LEVELS = ["低", "中", "高"]
 HIGH = {"11", "14", "15", "17", "18", "19", "21", "22", "32"}
@@ -53,14 +54,21 @@ def hazard(codes: list[str], products: list[str] = ()) -> str | None:
 
 
 def download() -> Path:
-    """依索引檔下載最新的工廠清冊 ZIP；網路失敗時沿用舊檔。"""
-    from sitefloor.update import _open
+    """依索引檔下載最新的工廠清冊 ZIP；連結與版本未變時略過下載，網路失敗時沿用舊檔。"""
+    from sitefloor.update import _open, head_token
     from sitefloor.update import download as fetch
 
     try:
         with _open(INDEX_URL, timeout=60) as r:
             rows = list(csv.DictReader(io.StringIO(r.read().decode("utf-8-sig"))))
-        fetch(rows[-1]["下載連結"].strip(), ZIP)
+        url = rows[-1]["下載連結"].strip()
+        tok = f"{url}|{head_token(url) or ''}"
+        if ZIP.exists() and STATE.exists() and STATE.read_text().strip() == tok:
+            print("  登記工廠：已是最新，略過下載")
+            return ZIP
+        fetch(url, ZIP)
+        STATE.parent.mkdir(parents=True, exist_ok=True)
+        STATE.write_text(tok)
     except (OSError, KeyError, IndexError, ValueError) as e:
         if not ZIP.exists():
             raise

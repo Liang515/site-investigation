@@ -45,3 +45,28 @@ def test_door_factory_groups_by_door():
         and b.factory_flags == "電池製造"
         and b.town == "中壢區"
     )
+
+
+def test_download_skips_when_token_unchanged(monkeypatch, tmp_path):
+    import io
+
+    from sitefloor import factory, update
+
+    zip_path = tmp_path / "factories.zip"
+    state_path = tmp_path / "source.txt"
+    monkeypatch.setattr(factory, "ZIP", zip_path)
+    monkeypatch.setattr(factory, "STATE", state_path)
+    index_csv = "下載連結\nhttps://example.invalid/f.zip\n".encode("utf-8-sig")
+    monkeypatch.setattr(update, "_open", lambda url, timeout=60: io.BytesIO(index_csv))
+    monkeypatch.setattr(update, "head_token", lambda url: "etag-v1")
+    fetched = []
+
+    def fake_fetch(url, dest):
+        fetched.append(url)
+        dest.write_bytes(b"PK-dummy")
+
+    monkeypatch.setattr(update, "download", fake_fetch)
+    factory.download()
+    assert fetched == ["https://example.invalid/f.zip"]
+    factory.download()
+    assert len(fetched) == 1  # 版本未變時略過下載

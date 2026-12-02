@@ -33,3 +33,16 @@ def test_export_failure_keeps_previous(monkeypatch, tmp_path):
         export.main()
     assert (serve / "old_table" / "x.parquet").read_text() == "上一版"  # 中途失敗：上一版完整保留
     assert not (tmp_path / "serve.new").exists()
+
+
+def test_export_derived_osm_meta(monkeypatch, tmp_path):
+    con = duckdb.connect()
+    con.execute("""CREATE TABLE osm_buildings (uid VARCHAR, name VARCHAR, levels INT, wkb BLOB)""")
+    con.execute("INSERT INTO osm_buildings VALUES ('osm:2', 'B', 5, NULL), ('osm:1', 'A', 10, NULL)")
+    monkeypatch.setattr(export, "connect", lambda: con)
+    monkeypatch.setattr(export, "SERVE_DIR", tmp_path / "serve")
+    monkeypatch.setattr(export, "TABLES", {"osm_meta": ("uid, name, levels", "uid")})
+    monkeypatch.setattr(export, "SOURCE_TABLE", {"osm_meta": "osm_buildings"})
+    export.main()
+    rows = duckdb.sql(f"SELECT uid, name, levels FROM '{tmp_path / 'serve'}/osm_meta/*.parquet'").fetchall()
+    assert rows == [("osm:1", "A", 10), ("osm:2", "B", 5)]

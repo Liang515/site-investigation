@@ -31,7 +31,7 @@ _TMATCH = """(q.county = '' OR t.county = q.county) AND (q.town = '' OR t.town I
 _SQL = f"""
 WITH m AS (
     SELECT q.idx, 1 AS lvl, a.* FROM q JOIN addresses a
-      ON q.floor IS NOT NULL AND a."full" = q."full" AND {_MATCH.format(t="a")}
+      ON q.floor IS NOT NULL AND a.base = q.base AND a."full" = q."full" AND {_MATCH.format(t="a")}
     UNION ALL
     SELECT q.idx, 2, a.* FROM q JOIN addresses a ON a.base = q.base AND {_MATCH.format(t="a")}
     UNION ALL
@@ -166,13 +166,22 @@ def _is_factory(*btypes) -> bool:
 
 TP_PERMIT_SOURCE = "臺北市建照"
 
+_KMATCH = """(k.county = '' OR {t}.county = k.county) AND (k.town = '' OR {t}.town = k.town)"""
+
 # OSM：門牌落在哪棟 OSM 建物（osm.py 預先算好）；之號沒有點位時退回主號
-_OSM_SQL = f"""
-SELECT q.idx, b.uid AS osm_uid, b.levels AS o_floors, b.name AS o_name
-FROM q JOIN door_osm o ON o.base IN (q.base, q.base_main) AND {_MATCH.format(t="o")}
-JOIN osm_buildings b ON b.uid = o.osm_uid
-QUALIFY row_number() OVER (PARTITION BY q.idx ORDER BY (o.base = q.base) DESC, (b.levels IS NULL)) = 1
+# 門牌與主號拆成兩列再用等值 join，讓 DuckDB 可以用 Parquet 統計值跳過不相關的區塊
+_OSM_SQL_TMPL = f"""
+WITH k AS (
+    SELECT idx, county, town, base AS b, 0 AS pri FROM q
+    UNION ALL SELECT idx, county, town, base_main, 1 FROM q WHERE base_main <> base
+)
+SELECT k.idx, b.uid AS osm_uid, b.levels AS o_floors, b.name AS o_name
+FROM k JOIN door_osm o ON o.base = k.b AND {_KMATCH.format(t="o")}
+JOIN {{tbl}} b ON b.uid = o.osm_uid
+QUALIFY row_number() OVER (PARTITION BY k.idx ORDER BY k.pri, (b.levels IS NULL)) = 1
 """
+_OSM_SQL = _OSM_SQL_TMPL.format(tbl="osm_buildings")
+_OSM_META_SQL = _OSM_SQL_TMPL.format(tbl="osm_meta")
 
 
 # OSM 同棟：同一 OSM 外框內其他門牌的實價（osm.py 預先算好）
@@ -197,10 +206,14 @@ SELECT idx, c_floors, c_below, c_year, c_source FROM (
 
 # 使用執照：門牌直接比對；之號沒有使照時退回主號
 _PERMIT_SQL = f"""
-SELECT q.idx, p.floors_above AS p_floors, p.floors_below AS p_below, p.structure AS p_structure, p.year AS p_year,
-       p.permit_no AS p_no, p.source AS p_source, (p.base = q.base) AS p_exact
-FROM q JOIN permits p ON p.base IN (q.base, q.base_main) AND {_MATCH.format(t="p")} AND NOT p.small
-QUALIFY row_number() OVER (PARTITION BY q.idx ORDER BY (p.base = q.base) DESC, p.year DESC) = 1
+WITH k AS (
+    SELECT idx, county, town, base AS b, 0 AS pri FROM q
+    UNION ALL SELECT idx, county, town, base_main, 1 FROM q WHERE base_main <> base
+)
+SELECT k.idx, p.floors_above AS p_floors, p.floors_below AS p_below, p.structure AS p_structure, p.year AS p_year,
+       p.permit_no AS p_no, p.source AS p_source, (k.pri = 0) AS p_exact
+FROM k JOIN permits p ON p.base = k.b AND {_KMATCH.format(t="p")} AND NOT p.small
+QUALIFY row_number() OVER (PARTITION BY k.idx ORDER BY k.pri, p.year DESC) = 1
 """
 # 使照樓層對實價完全相符（2026-11-04）：臺北 95.8%、臺南公寓大廈 94.6% → 高；新北、新竹市 91.6% → 中
 PERMIT_HIGH = ("臺北市使用執照", "臺南市公寓大廈清冊")
@@ -402,30 +415,93 @@ def _landmark_floors(df: pd.DataFrame) -> None:
         df.at[i, "note"] = "所在地標建物" + (f"地上 {f} 層" if f else "沒有公開的樓層資料；周邊門牌的推估不適用")
 
 
-def lookup_many(con: duckdb.DuckDBPyConnection, texts: list[str]) -> pd.DataFrame:
+def _has_definitive_floor(hit, trade, same, same_osm, corr, permit) -> set[int]:
+    """已由高優先來源確定樓層的 idx（不必再跑同巷、附近、同路推估 SQL）。
+    注意：完全沒對到門牌也沒對到實價的列（nb_only 情境）不可跳過，仍須跑同巷／同路。"""
+    has_base = set(hit["idx"].tolist()) | set(trade["idx"].tolist())
+    if not has_base:
+        return set()
+    done: set[int] = set()
+    if len(corr):
+        done |= set(corr.loc[corr.c_floors.notna(), "idx"].tolist())
+    if len(trade):
+        done |= set(trade.loc[trade.t_floors.notna(), "idx"].tolist())
+    if len(same):
+        done |= set(same.loc[same.s_floors.notna() & (same.s_spread == 0), "idx"].tolist())
+    if len(same_osm):
+        done |= set(same_osm.loc[same_osm.so_floors.notna() & (same_osm.so_spread == 0), "idx"].tolist())
+    if len(permit):
+        done |= set(permit.loc[permit.p_floors.notna(), "idx"].tolist())
+    if len(hit):
+        tp_ok = (hit.b_floors.notna() & hit.b_source.fillna("").astype(str).str.startswith(TP_PERMIT_SOURCE)
+                 & (hit.mrank == 0) & hit.lvl.isin([1, 2]))
+        done |= set(hit.loc[tp_ok, "idx"].tolist())
+    return done & has_base
+
+
+def lookup_many(
+    con: duckdb.DuckDBPyConnection,
+    texts: list[str],
+    *,
+    covered: set[str] | None = None,
+    use_osm_meta: bool = False,
+) -> pd.DataFrame:
     import pandas as pd
 
     q = _queries(texts)
-    con.register("q", q.loc[q.base.str.endswith("號"), ["idx", "county", "town", "base", "base_main", "full", "floor"]])
+    valid = q.loc[q.base.str.endswith("號"), ["idx", "county", "town", "base", "base_main", "full", "floor"]]
+    con.register("q", valid)
     hit = con.execute(_SQL).df()
     trade = con.execute(_TRADE_SQL).df()
     same = con.execute(_SAME_SQL).df()
-    nb = con.execute(_NB_SQL).df()
-    road = con.execute(_ROAD_SQL).df()
-    osm = _optional(con, _OSM_SQL, ["idx", "osm_uid", "o_floors", "o_name"])
+    osm = _optional(con, _OSM_META_SQL if use_osm_meta else _OSM_SQL, ["idx", "osm_uid", "o_floors", "o_name"])
     corr = _optional(con, _CORR_SQL, ["idx", "c_floors", "c_below", "c_year", "c_source"])
     same_osm = _optional(con, _SAME_OSM_SQL, ["idx", "so_floors", "so_n", "so_spread", "so_btype"])
     permit = _optional(con, _PERMIT_SQL, ["idx", "p_floors", "p_below", "p_structure", "p_year", "p_no", "p_source",
                                           "p_exact"])
     con.unregister("q")
+
+    # 推估類 SQL（同巷、附近 100 m、同路）只在尚未取得樓層的列才執行，省去大量 trade_doors／trade_pts 掃描
+    done_nb = _has_definitive_floor(hit, trade, same, same_osm, corr, permit)
+    nb_q = valid.loc[~valid.idx.isin(done_nb)]
+    if len(nb_q):
+        con.register("q", nb_q)
+        nb = con.execute(_NB_SQL).df()
+        con.unregister("q")
+    else:
+        nb = pd.DataFrame(columns=["idx", "nb_floors", "nb_n", "nb_spread", "nb_factory"])
+
+    has_base = set(hit["idx"].tolist()) | set(trade["idx"].tolist())
+    done_mid = done_nb | (set(nb["idx"].tolist()) if len(nb) else set())
+    if len(osm):
+        done_mid |= set(osm.loc[osm.o_floors.notna(), "idx"].tolist()) & has_base
+    if len(same):
+        done_mid |= set(same.loc[same.s_floors.notna(), "idx"].tolist()) & has_base
+    if len(hit):
+        done_mid |= set(hit.loc[hit.b_floors.notna(), "idx"].tolist()) & has_base
+
     near = pd.DataFrame(columns=["idx", "ar_floors", "ar_k", "ar_n"])
-    pts = hit.loc[hit.lon.notna() & hit.county.notna(), ["idx", "county", "lon", "lat"]]
+    pts = hit.loc[hit.lon.notna() & hit.county.notna() & ~hit.idx.isin(done_mid), ["idx", "county", "lon", "lat"]]
     if len(pts):
         con.register("qp", pts)
         near = _optional(con, _NEAR_SQL, list(near.columns))
         con.unregister("qp")
-    covered = {c for (c,) in con.execute(
-        "SELECT county FROM addresses UNION SELECT county FROM trades").fetchall()}
+
+    done_road = set(done_mid)
+    if len(near):
+        ar_ok = near.ar_floors.notna() & ((near.ar_k / near.ar_n) >= NEAR_SHARE)
+        done_road |= set(near.loc[ar_ok, "idx"].tolist())
+    road_q = valid.loc[~valid.idx.isin(done_road)]
+    if len(road_q):
+        con.register("q", road_q)
+        road = con.execute(_ROAD_SQL).df()
+        con.unregister("q")
+    else:
+        road = pd.DataFrame(columns=["idx", "rd_floors", "rd_n"])
+
+    if covered is None:
+        covered = {c for (c,) in con.execute(
+            "SELECT county FROM addresses UNION SELECT county FROM trades").fetchall()}
     df = (q.merge(hit, on="idx", how="left", suffixes=("_q", ""))
           .merge(trade, on="idx", how="left").merge(same, on="idx", how="left").merge(nb, on="idx", how="left")
           .merge(osm, on="idx", how="left").merge(permit, on="idx", how="left")
@@ -464,10 +540,14 @@ def lookup_many(con: duckdb.DuckDBPyConnection, texts: list[str]) -> pd.DataFram
 
 
 _PERMIT_USE_SQL = """
-SELECT k.i, p.usage AS p_usage, p.usage_floors AS p_usage_floors, p.zoning AS p_zoning FROM rk k
-JOIN permits p ON p.county = k.county AND p.town = k.town AND p.base IN (k.base, k.base_main)
+WITH k AS (
+    SELECT i, county, town, base AS b, 0 AS pri FROM rk
+    UNION ALL SELECT i, county, town, base_main, 1 FROM rk WHERE base_main <> base
+)
+SELECT k.i, p.usage AS p_usage, p.usage_floors AS p_usage_floors, p.zoning AS p_zoning FROM k
+JOIN permits p ON p.county = k.county AND p.town = k.town AND p.base = k.b
 WHERE p.usage IS NOT NULL AND NOT p.small
-QUALIFY row_number() OVER (PARTITION BY k.i ORDER BY (p.base = k.base) DESC, p.year DESC) = 1"""
+QUALIFY row_number() OVER (PARTITION BY k.i ORDER BY k.pri, p.year DESC) = 1"""
 
 
 def _add_usage(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> pd.DataFrame:
@@ -525,14 +605,19 @@ def _add_risk(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def lookup(con: duckdb.DuckDBPyConnection, text: str) -> dict:
-    import pandas as pd
-
+def lookup(
+    con: duckdb.DuckDBPyConnection,
+    text: str,
+    *,
+    covered: set[str] | None = None,
+    use_osm_meta: bool = False,
+    has_price: bool | None = None,
+) -> dict:
     # 建物／建案名稱（不在地標清單、沒有門牌號碼）：名稱完全相符而且只對到一個門牌時，改查那個門牌
     named = None
     if text and not re.search(r"\d", text) and not landmarks.resolve(text):
         named = names.resolve(con, text)
-    r = lookup_many(con, [named[1] if named else text]).iloc[0]
+    r = lookup_many(con, [named[1] if named else text], covered=covered, use_osm_meta=use_osm_meta).iloc[0]
     out = {k: (None if _na(r[k]) else r[k]) for k in COLUMNS}
     out["bldg_uid"] = None if _na(r.bldg_uid) else r.bldg_uid
     out["osm_uid"] = None if _na(r.osm_uid) else r.osm_uid
@@ -549,7 +634,7 @@ def lookup(con: duckdb.DuckDBPyConnection, text: str) -> dict:
         base = r.get("base_q", r.base) if r.tlvl == 2 else r.base_main
         # 沒寫鄉鎮市區但查到了是哪一區：用查到的區，避免列入同縣市別區的同名門牌
         town = out.get("town") or (r.town_q if isinstance(r.town_q, str) else "")
-        out["trades"] = trade_records(con, pd.DataFrame({"county": [out["county"]], "town": [town], "base": [base]}))
+        out["trades"] = trade_records(con, [(out["county"], town, base)], has_price=has_price)
         out["trades_base"] = base
     return out
 
@@ -557,6 +642,7 @@ def lookup(con: duckdb.DuckDBPyConnection, text: str) -> dict:
 TRADE_RECORDS_MAX = 300  # 價格圖要用到歷年紀錄；表格只先列最新幾筆
 # 同一筆買賣可能同時出現在實價登錄與臺北市實價週報：門牌、日期、樓層、總價（萬元）相同就只留實價登錄那筆
 _RECORDS_SQL = f"""
+WITH tr AS (SELECT unnest(?::VARCHAR[]) AS county, unnest(?::VARCHAR[]) AS town, unnest(?::VARCHAR[]) AS base)
 SELECT t.base, t.trade_date, t.floor, t.total_floors, t.btype, t.kind, t.total_price, t.unit_price, t.park_price,
        t.note, t.source,
        {stats.GROUP.replace("btype", "t.btype")} AS grp,  -- 價格圖：和區域統計同一套建物型態與特殊交易規則
@@ -573,20 +659,47 @@ LIMIT {TRADE_RECORDS_MAX}
 """
 
 
-def trade_records(con: duckdb.DuckDBPyConnection, doors: pd.DataFrame) -> list[dict]:
+def _clean_val(v):
+    if v is None:
+        return None
+    if isinstance(v, float) and math.isnan(v):
+        return None
+    return v.item() if hasattr(v, "item") else v
+
+
+def _door_rows(doors) -> list[tuple]:
+    """支援傳入 list[tuple]（純 Python，免載入 pandas）或 DataFrame（既有呼叫端／測試相容）。"""
+    if hasattr(doors, "itertuples"):
+        if doors.empty:
+            return []
+        cols = ["county", "town", "base", *(["lon"] if "lon" in doors else [])]
+        return [tuple(_clean_val(x) for x in r) for r in doors[cols].itertuples(index=False, name=None)]
+    return list(doors)
+
+
+def trade_records(con: duckdb.DuckDBPyConnection, doors, *, has_price: bool | None = None) -> list[dict]:
     """門牌（doors：county, town, base；town 可空白）的買賣成交紀錄，新到舊、最多 TRADE_RECORDS_MAX 筆。
     租賃不列：租金＋門牌會指向現任房客。"""
-    if doors.empty or "total_price" not in {c for (c,) in con.execute(
-            "SELECT column_name FROM duckdb_columns() WHERE table_name = 'trades'").fetchall()}:
+    rows = _door_rows(doors)
+    if not rows:
+        return []
+    if has_price is None:
+        has_price = "total_price" in {c for (c,) in con.execute(
+            "SELECT column_name FROM duckdb_columns() WHERE table_name = 'trades'").fetchall()}
+    if not has_price:
         return []  # 舊資料庫或部署檔還沒有價格欄位
-    con.register("tr", doors[["county", "town", "base"]])
-    try:
-        df = con.execute(_RECORDS_SQL).df()
-    finally:
-        con.unregister("tr")
-    df["trade_date"] = df.trade_date.astype(str).where(df.trade_date.notna(), None)
-    return [{k: (None if _na(v) else v.item() if hasattr(v, "item") else v) for k, v in rec.items()}
-            for rec in df.to_dict("records")]
+    cs = [r[0] for r in rows]
+    ts = [r[1] or "" for r in rows]
+    bs = [r[2] for r in rows]
+    cur = con.execute(_RECORDS_SQL, [cs, ts, bs])
+    cols = [c[0] for c in cur.description]
+    out = []
+    for rec in cur.fetchall():
+        d = {k: _clean_val(v) for k, v in zip(cols, rec)}
+        if d["trade_date"] is not None:
+            d["trade_date"] = d["trade_date"].isoformat() if hasattr(d["trade_date"], "isoformat") else str(d["trade_date"])
+        out.append(d)
+    return out
 
 
 # 同一棟建物有多個門牌時，災害潛勢取最嚴重的（在範圍內優先；淹水取最深、液化取最高）
@@ -598,49 +711,117 @@ RISK_FIELDS = [*RISK_HAZARDS, "usage", "usage_floors", "usage_source", "zoning",
                "factory_flags"]
 
 
-def building_risk(con: duckdb.DuckDBPyConnection, doors: pd.DataFrame) -> dict:
-    """一棟建物的建物風險資訊（doors：棟內門牌 county, town, base, lon）。沒有門牌就回空 dict。"""
-    import pandas as pd
+def _mode(vals: list):
+    if not vals:
+        return None
+    counts: dict = {}
+    for v in vals:
+        counts[v] = counts.get(v, 0) + 1
+    top = max(counts.values())
+    return min(k for k, c in counts.items() if c == top)
 
-    if doors.empty:
+
+def building_risk(con: duckdb.DuckDBPyConnection, doors) -> dict:
+    """一棟建物的建物風險資訊（doors：棟內門牌 county, town, base, lon）。沒有門牌就回空 dict。純 Python 免載入 pandas。"""
+    rows = _door_rows(doors)
+    if not rows:
         return {}
-    df = doors.assign(base_main=doors.base).reset_index(drop=True)
-    df = _add_risk(con, df)
+    n = len(rows)
+    idxs = list(range(n))
+    cs = [r[0] for r in rows]
+    ts = [r[1] for r in rows]
+    bs = [r[2] for r in rows]
+    lons = [r[3] if len(r) > 3 else None for r in rows]
+
+    recs: list[dict] = [{"county": cs[i], "town": ts[i], "base": bs[i], "lon": lons[i],
+                         "usage": None, "zoning": None, "usage_source": None, "usage_floors": None}
+                        for i in range(n)]
+    cov: list[tuple[str, str]] | None = None
+    try:
+        cov = con.execute("SELECT kind, county FROM risk_coverage").fetchall()
+    except duckdb.CatalogException:
+        pass
+    if cov is not None:
+        cur = con.execute("""
+            WITH rk AS (SELECT unnest(?::INTEGER[]) AS i, unnest(?::VARCHAR[]) AS county,
+                               unnest(?::VARCHAR[]) AS town, unnest(?::VARCHAR[]) AS base)
+            SELECT rk.i, r.* EXCLUDE (county, town, base) FROM rk
+            JOIN door_risk r ON r.county = rk.county AND r.town = rk.town AND r.base = rk.base""",
+            [idxs, cs, ts, bs])
+        rcols = [c[0] for c in cur.description]
+        for row in cur.fetchall():
+            i = row[0]
+            for k, v in zip(rcols[1:], row[1:]):
+                recs[i][k] = _clean_val(v)
+    for rec in recs:
+        if rec.get("usage") is not None:
+            rec["usage_source"] = "實價登錄"
+    try:
+        prows = con.execute("""
+            WITH rk AS (SELECT unnest(?::INTEGER[]) AS i, unnest(?::VARCHAR[]) AS county,
+                               unnest(?::VARCHAR[]) AS town, unnest(?::VARCHAR[]) AS base)
+            SELECT rk.i, p.usage, p.usage_floors, p.zoning FROM rk
+            JOIN permits p ON p.county = rk.county AND p.town = rk.town AND p.base = rk.base
+            WHERE p.usage IS NOT NULL AND NOT p.small
+            QUALIFY row_number() OVER (PARTITION BY rk.i ORDER BY p.year DESC) = 1""",
+            [idxs, cs, ts, bs]).fetchall()
+    except duckdb.CatalogException:
+        prows = []
+    for i, p_usage, p_uf, p_zoning in prows:
+        recs[i]["usage"] = _clean_val(p_usage)
+        recs[i]["usage_floors"] = _clean_val(p_uf)
+        recs[i]["usage_source"] = "使用執照"
+        if _clean_val(p_zoning) is not None:
+            recs[i]["zoning"] = _clean_val(p_zoning)
+    if cov is not None:
+        covered_map = {k: {c for kk, c in cov if kk == k} for k in RISK_HAZARDS}
+        for rec in recs:
+            has_xy = rec["lon"] is not None
+            for k in RISK_HAZARDS:
+                if rec.get(k) is None and has_xy:
+                    rec[k] = NOT_IN_ZONE if rec["county"] in covered_map[k] else NO_MAP
+
     out: dict = {}
     for k in RISK_HAZARDS:
-        vals = [v for v in df.get(k, pd.Series(dtype=object)).dropna() if v not in (NOT_IN_ZONE, NO_MAP)]
-        if vals:
+        vals = [rec.get(k) for rec in recs if rec.get(k) is not None]
+        hits = [v for v in vals if v not in (NOT_IN_ZONE, NO_MAP)]
+        if hits:
             order = _SEVERITY.get(k)
-            out[k] = max(vals, key=lambda v: order.index(v) if order and v in order else 0)
-        elif k in df and df[k].notna().any():
-            out[k] = NOT_IN_ZONE if (df[k] == NOT_IN_ZONE).any() else NO_MAP
+            out[k] = max(hits, key=lambda v: order.index(v) if order and v in order else 0)
+        elif vals:
+            out[k] = NOT_IN_ZONE if any(v == NOT_IN_ZONE for v in vals) else NO_MAP
         else:
             out[k] = None
     # 使用性質：棟內有使照用途的門牌優先（整棟核准用途），其次實價登錄眾數
-    src = df[df.usage_source == "使用執照"] if "usage_source" in df and (df.usage_source == "使用執照").any() else df
+    permit_recs = [rec for rec in recs if rec.get("usage_source") == "使用執照"]
+    src = permit_recs or recs
     for k in ("usage", "zoning"):
-        m = src[k].dropna().mode() if k in src else pd.Series(dtype=object)
-        out[k] = m.iloc[0] if len(m) else None
-    pick = src[src.usage == out["usage"]] if out["usage"] is not None else src.iloc[0:0]
-    out["usage_source"] = pick.usage_source.iloc[0] if len(pick) else None
-    floors = pick.usage_floors.dropna() if len(pick) else pd.Series(dtype=object)
-    out["usage_floors"] = floors.iloc[0] if len(floors) else None
-    if "fire_station_m" in df and df.fire_station_m.notna().any():
-        i = df.fire_station_m.astype(float).idxmin()
-        out["fire_station"], out["fire_station_m"] = df.fire_station[i], int(df.fire_station_m[i])
-    for k, f in (("hydrant_m", "min"), ("hydrants_100m", "max")):
-        out[k] = int(getattr(df[k].dropna().astype(int), f)()) if k in df and df[k].notna().any() else None
+        out[k] = _mode([rec[k] for rec in src if rec.get(k) is not None])
+    pick = [rec for rec in src if out["usage"] is not None and rec.get("usage") == out["usage"]]
+    out["usage_source"] = pick[0]["usage_source"] if pick else None
+    out["usage_floors"] = next((rec["usage_floors"] for rec in pick if rec.get("usage_floors") is not None), None)
+    fs = [(float(rec["fire_station_m"]), rec.get("fire_station")) for rec in recs if rec.get("fire_station_m") is not None]
+    if fs:
+        fm, fname = min(fs, key=lambda x: x[0])
+        out["fire_station"], out["fire_station_m"] = fname, int(fm)
+    hyd_m = [int(rec["hydrant_m"]) for rec in recs if rec.get("hydrant_m") is not None]
+    out["hydrant_m"] = min(hyd_m) if hyd_m else None
+    hyd_n = [int(rec["hydrants_100m"]) for rec in recs if rec.get("hydrants_100m") is not None]
+    out["hydrants_100m"] = max(hyd_n) if hyd_n else None
     # 鄰棟距：棟內門牌最近的那個（同一個 OSM 外框的門牌都一樣；跨外框時取最近）
-    out["neighbor_m"] = float(df.neighbor_m.dropna().min()) if "neighbor_m" in df and df.neighbor_m.notna().any() else None
-    out["neighbors_10m"] = (int(df.neighbors_10m.dropna().max())
-                            if "neighbors_10m" in df and df.neighbors_10m.notna().any() else None)
+    nb_m = [float(rec["neighbor_m"]) for rec in recs if rec.get("neighbor_m") is not None]
+    out["neighbor_m"] = min(nb_m) if nb_m else None
+    nb_n = [int(rec["neighbors_10m"]) for rec in recs if rec.get("neighbors_10m") is not None]
+    out["neighbors_10m"] = max(nb_n) if nb_n else None
     # 登記工廠：棟內各門牌加總；產業類別依出現順序不重複、危害取最高
-    fac = df[df.factory_n.notna()] if "factory_n" in df else df.iloc[0:0]
-    out["factory_n"] = int(fac.factory_n.astype(int).sum()) if len(fac) else None
-    inds = list(dict.fromkeys(x for s in fac.get("factory_ind", []) if isinstance(s, str) for x in s.split("、")))
+    fac = [rec for rec in recs if rec.get("factory_n") is not None]
+    out["factory_n"] = sum(int(rec["factory_n"]) for rec in fac) if fac else None
+    inds = list(dict.fromkeys(x for rec in fac if isinstance(rec.get("factory_ind"), str)
+                              for x in rec["factory_ind"].split("、")))
     out["factory_ind"] = "、".join(inds[:3]) or None
-    lv = [h for h in fac.get("factory_hazard", []) if isinstance(h, str)]
+    lv = [rec["factory_hazard"] for rec in fac if isinstance(rec.get("factory_hazard"), str)]
     out["factory_hazard"] = max(lv, key=["低", "中", "高"].index) if lv else None
-    fl = sorted({x for s in fac.get("factory_flags", []) if isinstance(s, str) for x in s.split("、")})
+    fl = sorted({x for rec in fac if isinstance(rec.get("factory_flags"), str)
+                 for x in rec["factory_flags"].split("、")})
     out["factory_flags"] = "、".join(fl) or None
-    return {k: (v.item() if hasattr(v, "item") else v) for k, v in out.items()}
+    return out

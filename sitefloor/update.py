@@ -74,6 +74,7 @@ PERMITS = {
     "tn_apt.csv": (120168, "https://data.tainan.gov.tw/File/ResourceCsvDownload/c6c8ee63-c0dc-4721-a43a-043139e4fc0e"),
 }
 TP_WEEKLY_DS = 145630
+FACTORY_DS = 6569  # 經濟部登記工廠名錄（risk 步驟自動下載更新）
 # data.gov.tw 詮釋資料更新時間：門牌點位、建物圖。ADDR_DATASETS 的縣市有新版就自動重建，其餘只偵測
 WATCH_ONLY = {
     "臺中市建物圖": 158889,
@@ -116,6 +117,7 @@ NEEDS = {
     "curated": {"curated", "osm", "risk", "coverage", "gaps", "tiers", "export", "smoke"},
     "osm": {"curated", "osm", "risk", "coverage", "gaps", "tiers", "export", "smoke"},
     "permits": {"permits", "osm", "risk", "coverage", "gaps", "tiers", "export", "smoke"},
+    "risk": {"risk", "stats", "export", "smoke"},
 }
 
 
@@ -231,6 +233,16 @@ def check_sources(state: dict, force: bool) -> tuple[dict, set, list[str], list[
             manual.append(f"{name}（data.gov.tw #{ds}）更新於 {tok}")
         if tok:
             new[key] = tok
+    tok = datagov_modified(FACTORY_DS)
+    if tok and (force or (state.get("factory") and state["factory"] != tok)):
+        notes.append(f"登記工廠名錄有新版（{tok}）")
+        steps.add("risk")
+    if tok:
+        new["factory"] = tok
+    today = dt.date.today()
+    if today.month == 1 and state.get("annual_remind") != str(today.year):
+        manual.append(f"年度資料集檢查（民國 {today.year - 1911} 年）：請確認臺北使用執照與土石流潛勢溪流是否已開新年度資料集")
+        new["annual_remind"] = str(today.year)
     return new, steps, notes, manual
 
 

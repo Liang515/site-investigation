@@ -28,6 +28,11 @@ WKB_DECIMALS = {"buildings": 6, "osm_buildings": 6, "osm_parts": 6, "hazard_zone
 SALE_ONLY = "CASE WHEN kind <> '租賃' THEN \"{c}\" END"
 EXPR = {"trades": {c: SALE_ONLY.format(c=c) for c in ("total_price", "unit_price", "park_price", "note")}}
 
+# 空間表用較小的 row group，讓 bbox 查詢可以跳過更多不相干的區塊
+ROW_GROUP_SIZES = {"buildings": 25000, "osm_buildings": 25000, "hazard_zones": 25000, "pillars": 25000}
+# 從現有表額外匯出的檢索用精簡表：輸出目錄名 → 來源表名
+SOURCE_TABLE = {"osm_meta": "osm_buildings"}
+
 # 表 → (欄位, 排序)；欄位 None＝全部
 TABLES = {
     "addresses": (None, "base, county, town"),
@@ -43,18 +48,24 @@ TABLES = {
     "trade_pts": (None, "county, gy, gx"),
     "roads": (None, "county, town, road"),
     "pick_towns": (None, "county, n DESC"),
-    "pillars": (None, "lat, lon"),
+    "pillars": (None, "floor(lat / 0.02), floor(lon / 0.02), lat, lon"),
     "bldg_names": (None, "key"),
     "coverage": (None, "county"),
     "permits": (None, "base, county, town"),
-    "osm_buildings": (None, "minlon, minlat"),
+    "osm_buildings": (None, "floor(minlat / 0.02), floor(minlon / 0.02), minlon, minlat"),
+    # 不含外框 wkb、依 uid 排序：給查地址與點選建物（WHERE uid = ?）秒跳區塊，不必掃 40 MB 的 osm_buildings
+    "osm_meta": (
+        ("uid, name, building, levels, trade_floors, height, minlon, maxlon, minlat, maxlat, "
+         "curated_floors, curated_height, permit_floors"),
+        "uid",
+    ),
     "osm_parts": (None, "parent_uid"),
     "door_osm": (None, "base, county, town"),
     "corrections": (None, "base, county, town"),
     "same_osm": (None, "base, county, town"),
     "door_risk": (None, "base, county, town"),
     "risk_coverage": (None, "kind, county"),
-    "hazard_zones": (None, "kind, minlon, minlat"),
+    "hazard_zones": (None, "kind, floor(minlat / 0.05), floor(minlon / 0.05), minlon, minlat"),
     "stats_price": (None, "county, town, grp, per, t"),
     "stats_bldg": (None, "county, town, dim"),
     "stats_risk": (None, "county, town"),
@@ -94,16 +105,18 @@ def _export_all(con, have: set[str], dest: Path) -> int:
     """每張表匯出到 dest/<表>/；回傳總大小（bytes）。"""
     total = 0
     for t, (cols, order) in TABLES.items():
-        if t not in have:
+        src_t = SOURCE_TABLE.get(t, t)
+        if src_t not in have:
             print(f"  {t}：資料庫裡沒有，略過")
             continue
         out = dest / t
-        names = [c.strip() for c in cols.split(",")] if cols else [
-            c for (c,) in con.execute("SELECT column_name FROM duckdb_columns() WHERE table_name = ?", [t]).fetchall()]
+        all_cols = [
+            c for (c,) in con.execute("SELECT column_name FROM duckdb_columns() WHERE table_name = ?", [src_t]).fetchall()]
+        names = [c.strip() for c in cols.split(",") if c.strip() in all_cols] if cols else all_cols
         expr = EXPR.get(t, {})
         select = ", ".join(f'{expr[c]} AS "{c}"' if c in expr else f'"{c}"::FLOAT AS "{c}"' if c in FLOAT_COLS
                            else f'"{c}"' for c in names)
-        src = f"(SELECT {select} FROM {t} ORDER BY {order})"
+        src = f"(SELECT {select} FROM {src_t} ORDER BY {order})"
         if t in WKB_DECIMALS:
             tbl = con.sql(src).arrow()
             if hasattr(tbl, "read_all"):  # 新版 DuckDB 回傳 RecordBatchReader
@@ -112,9 +125,10 @@ def _export_all(con, have: set[str], dest: Path) -> int:
             tbl = tbl.set_column(i, "wkb", pa.array(round_wkb(tbl.column(i).to_pylist(), WKB_DECIMALS[t]), pa.binary()))
             con.register("export_tbl", tbl)
             src = "export_tbl"
+        rg = ROW_GROUP_SIZES.get(t, 100000)
         con.execute(f"""COPY {src}
                         TO '{out}' (FORMAT parquet, COMPRESSION zstd, FILE_SIZE_BYTES '{FILE_SIZE}',
-                                    ROW_GROUP_SIZE 100000)""")
+                                    ROW_GROUP_SIZE {rg})""")
         if src == "export_tbl":
             con.unregister("export_tbl")
         files = sorted(out.glob("*.parquet"))

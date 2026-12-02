@@ -16,6 +16,8 @@ import threading
 import urllib.request
 from collections import Counter
 
+from sitefloor.popularity import PREFIX as POP_PREFIX
+from sitefloor.popularity import UID as POP_UID
 from sitefloor.popularity import config
 
 PREFIX = "usage:"
@@ -40,13 +42,36 @@ def _pipeline(cfg: tuple[str, str], cmds: list[list[str]], timeout: float = 2.0)
         return [x.get("result") for x in json.loads(r.read())]
 
 
-def record(fields: dict[str, int]) -> None:
+def _build_cmds(fields: dict[str, int] | None = None, uid: str | None = None) -> list[list[str]]:
+    """把今天的使用次數與建物查詢熱度合併成一次 Upstash /pipeline 指令。"""
+    cmds: list[list[str]] = []
+    if fields:
+        key = PREFIX + today().isoformat()
+        cmds += [["HINCRBY", key, f, str(n)] for f, n in fields.items()]
+        cmds.append(["EXPIRE", key, str(KEEP_DAYS * 86400)])
+    if uid and POP_UID.match(uid):
+        cmds.append(["INCR", POP_PREFIX + uid])
+    return cmds
+
+
+def record_sync(fields: dict[str, int] | None = None, uid: str | None = None) -> None:
+    """同步送出使用次數與建物熱度（供 FastAPI BackgroundTasks 呼叫，避免 serverless 背景執行緒被凍結）。"""
+    cfg = config()
+    cmds = _build_cmds(fields, uid)
+    if not cfg or not cmds:
+        return
+    try:
+        _pipeline(cfg, cmds)
+    except (OSError, ValueError, KeyError):
+        pass
+
+
+def record(fields: dict[str, int], uid: str | None = None) -> None:
     """今天的各項次數加上去（背景送出，不等結果）。沒有設定 Upstash 時什麼都不做。"""
     cfg = config()
-    if not cfg or not fields:
+    cmds = _build_cmds(fields, uid)
+    if not cfg or not cmds:
         return
-    key = PREFIX + today().isoformat()
-    cmds = [["HINCRBY", key, f, str(n)] for f, n in fields.items()] + [["EXPIRE", key, str(KEEP_DAYS * 86400)]]
 
     def send():
         try:
