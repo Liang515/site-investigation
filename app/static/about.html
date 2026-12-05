@@ -58,7 +58,15 @@
   td:first-child { font-weight: 600; white-space: nowrap; }
   td a { text-decoration: none; }
   td a:hover { text-decoration: underline; }
-  @media (max-width: 640px) { td:first-child { white-space: normal; } }
+  @media (max-width: 640px) {
+    main { padding: 0 12px 48px; }
+    header.topbar { padding: 8px 0; margin-bottom: 12px; gap: 6px; }
+    .top-left { gap: 6px; min-width: 0; }
+    .back-btn, .nav-pill { padding: 5px 8px; font-size: 12px; min-block-size: 30px; white-space: nowrap; }
+    h1 { font-size: 16px; line-height: 24px; gap: 6px; white-space: nowrap; }
+    h1 img { width: 24px; height: 24px; }
+    td:first-child { white-space: normal; }
+  }
   code { font-size: .92em; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
 </style>
 <!-- Vercel Web Analytics：瀏覽數與訪客數（不用 cookie；本機開發時這支檔案不存在，無作用） -->
