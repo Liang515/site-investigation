@@ -281,3 +281,96 @@ def test_osm_building_attrs_from_door_trades(monkeypatch):
         assert got["btype"] == "住宅大樓(11層含以上有電梯)" and got["floors_below"] == 4
     finally:
         server._has_table.cache_clear()
+
+
+def test_tp_building_enriched_by_tp_build_permits(monkeypatch):
+    """無門牌的臺北建照套繪圖（例：tp:4270 北科大宏裕大樓）：以 permit_no 對 tp_build_permits 補上
+    地下樓層、竣工年（取代建照年）、用途、逐層用途、使用分區與使照門牌。"""
+    con = duckdb.connect()
+    con.execute("""CREATE TABLE buildings (uid VARCHAR, county VARCHAR, source VARCHAR, floors_above SMALLINT,
+                   floors_below SMALLINT, structure VARCHAR, btype VARCHAR, year SMALLINT, year_kind VARCHAR,
+                   lon DOUBLE, lat DOUBLE, annex BOOLEAN, permit_no VARCHAR)""")
+    con.execute("CREATE TABLE addresses (county VARCHAR, town VARCHAR, base VARCHAR, lon DOUBLE, lat DOUBLE, bldg_uid VARCHAR)")
+    con.execute("""CREATE TABLE tp_build_permits (build_permit_no VARCHAR, permit_no VARCHAR, floors_above SMALLINT,
+                   floors_below SMALLINT, structure VARCHAR, year SMALLINT, usage VARCHAR, usage_floors VARCHAR,
+                   zoning VARCHAR, town VARCHAR, base VARCHAR)""")
+    con.execute("""CREATE TABLE door_risk (county VARCHAR, town VARCHAR, base VARCHAR, liquefaction VARCHAR,
+                   fire_station VARCHAR, fire_station_m INT, usage VARCHAR, zoning VARCHAR)""")
+    con.execute("CREATE TABLE risk_coverage (kind VARCHAR, county VARCHAR)")
+    con.execute("""INSERT INTO buildings VALUES
+        ('tp:4270', '臺北市', '臺北市建照套繪圖', 16, NULL, 'RC 鋼筋混凝土', NULL, 2003, '建照年', 121.534, 25.043, false, '92.0333')""")
+    con.execute("""INSERT INTO tp_build_permits VALUES
+        ('92.0333', '097使字第0326號', 16, 5, '鋼骨／鋼構', 2008, '學校', 'B5–16F 學校', '公共設施用地（大專用地）', '大安區', '忠孝東路三段1號')""")
+    con.execute("""INSERT INTO door_risk VALUES
+        ('臺北市', '大安區', '忠孝東路三段1號', '中潛勢', '松江分隊', 380, NULL, NULL)""")
+    con.execute("INSERT INTO risk_coverage VALUES ('liquefaction', '臺北市')")
+    monkeypatch.setattr(server, "_cur", con.cursor)
+    server._has_table.cache_clear()
+    server._has_column.cache_clear()
+    try:
+        got = server._building("tp:4270")
+        assert got["floors_below"] == 5 and got["year"] == 2008 and got["year_kind"] == "竣工年（使照）"
+        assert got["usage"] == "學校" and got["usage_floors"] == "B5–16F 學校"
+        assert got["zoning"] == "公共設施用地（大專用地）"
+        assert got["addresses"] == ["大安區忠孝東路三段1號"] and got["liquefaction"] == "中潛勢"
+        assert "risk_note" not in got
+    finally:
+        server._has_table.cache_clear()
+        server._has_column.cache_clear()
+
+
+def test_subdoor_fallback_and_borrowed_door_isolation(monkeypatch):
+    """之號門牌退回主號取得實價／使照屬性（排除「其他」與小使照、保留無用途但有分區的使照）；
+    零門牌建物借用鄰近門牌時只取災害與消防，不錯套別棟的用途與分區。"""
+    con = duckdb.connect()
+    con.execute("""CREATE TABLE osm_meta (uid VARCHAR, name VARCHAR, building VARCHAR, levels INT, trade_floors INT,
+                   height DOUBLE, minlon DOUBLE, maxlon DOUBLE, minlat DOUBLE, maxlat DOUBLE,
+                   curated_floors INT, permit_floors INT)""")
+    con.execute("CREATE TABLE osm_parts (uid VARCHAR, parent_uid VARCHAR, levels SMALLINT)")
+    con.execute("CREATE TABLE corrections (osm_uid VARCHAR, floors_above SMALLINT, floors_below SMALLINT, year SMALLINT, source VARCHAR, note VARCHAR)")
+    con.execute("CREATE TABLE door_osm (osm_uid VARCHAR, county VARCHAR, town VARCHAR, base VARCHAR)")
+    con.execute("CREATE TABLE addresses (county VARCHAR, town VARCHAR, base VARCHAR, lon DOUBLE, lat DOUBLE, bldg_uid VARCHAR)")
+    con.execute("""CREATE TABLE trades (county VARCHAR, town VARCHAR, base VARCHAR, structure VARCHAR, btype VARCHAR,
+                   built_year SMALLINT, kind VARCHAR)""")
+    con.execute("""CREATE TABLE permits (county VARCHAR, town VARCHAR, base VARCHAR, floors_below SMALLINT,
+                   structure VARCHAR, year SMALLINT, usage VARCHAR, usage_floors VARCHAR, zoning VARCHAR,
+                   small BOOLEAN)""")
+    con.execute("""CREATE TABLE door_risk (county VARCHAR, town VARCHAR, base VARCHAR, liquefaction VARCHAR,
+                   fire_station VARCHAR, fire_station_m INT, usage VARCHAR, zoning VARCHAR, neighbor_m DOUBLE)""")
+    con.execute("CREATE TABLE risk_coverage (kind VARCHAR, county VARCHAR)")
+
+    # 1. osm:sub 只有之號門牌，實價與使照記在主號上；兩筆「其他」與一筆真實型態並存；使照只有使用分區、無用途
+    con.execute("INSERT INTO osm_meta VALUES ('osm:sub', '測試社區', 'apartments', 12, 12, NULL, 121.5, 121.5, 25.0, 25.0, NULL, NULL)")
+    con.execute("INSERT INTO osm_parts VALUES ('osm:part1', 'osm:sub', 4)")
+    con.execute("INSERT INTO door_osm VALUES ('osm:sub', '臺北市', '大安區', '測試路10之1號')")
+    con.execute("""INSERT INTO trades VALUES
+        ('臺北市', '大安區', '測試路10號', 'RC 鋼筋混凝土', '其他', 2015, '買賣'),
+        ('臺北市', '大安區', '測試路10號', 'RC 鋼筋混凝土', '其他', 2015, '買賣'),
+        ('臺北市', '大安區', '測試路10號', 'RC 鋼筋混凝土', '住宅大樓(11層含以上有電梯)', 2015, '買賣')""")
+    con.execute("INSERT INTO permits VALUES ('臺北市', '大安區', '測試路10號', 3, 'RC 鋼筋混凝土', 2014, NULL, NULL, '第三種住宅區', false)")
+    con.execute("INSERT INTO permits VALUES ('臺北市', '大安區', '測試路10號', 0, '木造', 2020, '倉庫', NULL, '工業區', true)")
+
+    # 2. osm:school 零門牌，對街鄰近門牌是旅館（不能把旅館用途／商三特分區套到學校上）
+    con.execute("INSERT INTO osm_meta VALUES ('osm:school', '共同科館', 'university', 9, NULL, NULL, 121.53, 121.53, 25.04, 25.04, NULL, NULL)")
+    con.execute("INSERT INTO addresses VALUES ('臺北市', '大安區', '忠孝東路三段28號', 121.5301, 25.0401, NULL)")
+    con.execute("INSERT INTO door_risk VALUES ('臺北市', '大安區', '忠孝東路三段28號', '中潛勢', '松江分隊', 300, '旅館', '商三特', 2.5)")
+    con.execute("INSERT INTO risk_coverage VALUES ('liquefaction', '臺北市')")
+
+    monkeypatch.setattr(server, "_cur", con.cursor)
+    server._has_table.cache_clear()
+    server._has_column.cache_clear()
+    try:
+        sub = server._osm_building("osm:sub")
+        assert sub["structure"] == "RC 鋼筋混凝土" and sub["btype"] == "住宅大樓(11層含以上有電梯)"
+        assert sub["year"] == 2015 and sub["floors_below"] == 3 and sub["zoning"] == "第三種住宅區"
+        # 分棟無人工校正時保留主體的竣工年與地下樓層
+        part = server._osm_part("osm:part1")
+        assert part["floors_above"] == 4 and part["year"] == 2015 and part["floors_below"] == 3
+        # 零門牌學校：有 OSM 型態「學校」、有液化與消防分隊，但不誤套對街旅館的用途／分區／鄰棟距
+        sch = server._osm_building("osm:school")
+        assert sch["btype"] == "學校" and sch["liquefaction"] == "中潛勢" and sch["fire_station"] == "松江分隊"
+        assert sch.get("usage") is None and sch.get("zoning") is None and sch.get("neighbor_m") is None
+        assert "risk_note" in sch
+    finally:
+        server._has_table.cache_clear()
+        server._has_column.cache_clear()

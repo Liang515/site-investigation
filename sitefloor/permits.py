@@ -163,6 +163,59 @@ def _row(county, addr, above, below, struct, year, no, source, usage=None, usage
     }
 
 
+_BUILD_PERMIT = re.compile(r"0*(\d+)建字第(\d+)號")
+
+
+def _build_permit_no(s) -> str | None:
+    """原核發執照「092建字第0333號」→ 建照號「92.0333」（與 buildings.permit_no 同格式）。"""
+    m = _BUILD_PERMIT.search(str(s or ""))
+    return f"{int(m[1])}.{m[2].zfill(4)}" if m else None
+
+
+def taipei_build_permits() -> pd.DataFrame:
+    """臺北市使用執照依原核發建照號（build_permit_no）整理一表：給無門牌或同址多照的建照套繪圖（tp:*）補齊
+    地下樓層、竣工年、構造、用途、逐層用途、使用分區與使照代表門牌。"""
+    rows = []
+    for p in sorted(RAW.glob("tp_use_*.xml")):
+        for _, el in ET.iterparse(p):
+            if el.tag != "Data":
+                continue
+            bpno = _build_permit_no(el.findtext("原核發執照"))
+            if bpno:
+                kind = el.findtext("建造類別") or ""
+                no = el.findtext("執照號碼")
+                year = _roc_year(el.findtext("竣工日期")) or _roc_year(el.findtext("發照日期"))
+                above, below = _int(el.findtext(".//地上層數")), _int(el.findtext(".//地下層數"))
+                struct = norm_structure(el.findtext("構造種類"))
+                usage, usage_floors = taipei_usage(el)
+                zoning = el.findtext("使用分區")
+                zoning = (str(zoning).strip(" ,，") or None) if isinstance(zoning, str) else None
+                town = base = None
+                for a in el.iterfind(".//地址"):
+                    parsed = parse(str(a.text or ""), county="臺北市")
+                    if parsed.base.endswith("號") and parsed.county == "臺北市" and parsed.town:
+                        town, base = parsed.town, parsed.base
+                        break
+                rows.append({
+                    "build_permit_no": bpno, "permit_no": no,
+                    "is_main": kind in ("新建", "改建"),
+                    "floors_above": above, "floors_below": below,
+                    "structure": struct, "year": year,
+                    "usage": usage, "usage_floors": usage_floors, "zoning": zoning,
+                    "town": town, "base": base,
+                })
+            el.clear()
+    cols = ["build_permit_no", "permit_no", "floors_above", "floors_below", "structure", "year",
+            "usage", "usage_floors", "zoning", "town", "base"]
+    if not rows:
+        return pd.DataFrame(columns=cols)
+    df = pd.DataFrame(rows)
+    # 同一張建照若有多張使照（分期領照或後續增建）：優先新建／改建、其次樓層高、其次年份與字號最新
+    df = (df.sort_values(["is_main", "floors_above", "year", "permit_no"], na_position="first")
+          .drop_duplicates(["build_permit_no"], keep="last")[cols])
+    return df.astype({"floors_above": "Int16", "floors_below": "Int16", "year": "Int16"})
+
+
 def taipei() -> list[dict]:
     out = []
     for p in sorted(RAW.glob("tp_use_*.xml")):
@@ -278,6 +331,9 @@ def main():
     df = df.astype({"floors_above": "Int16", "floors_below": "Int16", "year": "Int16"})
     df["small"] = False
     con.execute("CREATE OR REPLACE TABLE permits AS SELECT * FROM df")
+    bp = taipei_build_permits()
+    con.execute("CREATE OR REPLACE TABLE tp_build_permits AS SELECT * FROM bp")
+    print(f"  臺北建照對使照 {len(bp):,} 張（有地下樓層 {bp.floors_below.notna().sum():,}、有用途 {bp.usage.notna().sum():,}、有使用分區 {bp.zoning.notna().sum():,}）")
     print(
         con.sql(
             "SELECT source, count(*) AS 門牌號, count(structure) AS 有構造, count(year) AS 有年份, "

@@ -52,6 +52,7 @@ TABLES = {
     "bldg_names": (None, "key"),
     "coverage": (None, "county"),
     "permits": (None, "base, county, town"),
+    "tp_build_permits": (None, "build_permit_no"),
     "osm_buildings": (None, "floor(minlat / 0.02), floor(minlon / 0.02), minlon, minlat"),
     # 不含外框 wkb、依 uid 排序：給查地址與點選建物（WHERE uid = ?）秒跳區塊，不必掃 40 MB 的 osm_buildings
     "osm_meta": (

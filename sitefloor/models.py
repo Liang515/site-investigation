@@ -336,6 +336,54 @@ def shin_kong_tower(g) -> list[tuple[list, float, float]]:
     return tower_crown(g, 200, 238.15, 12, 4, 244.15)
 
 
+def _diamond_tower(poly, z_base: float, body_top: float, roof: float, inset: float = 1.2) -> list[tuple]:
+    """台北之星單座塔樓（公尺座標）：由裙樓頂 z_base 內縮起塔至 body_top，頂部兩階收分形成鑽石冠頂至 roof。"""
+    shaft = poly.buffer(-inset, join_style="mitre")
+    if shaft.is_empty:
+        shaft = poly
+    mid_z = body_top + (roof - body_top) * 0.5
+    crown1 = shaft.buffer(-1.8, join_style="mitre")
+    crown2 = shaft.buffer(-3.8, join_style="mitre")
+    segs = [(shaft, z_base, body_top)]
+    segs.append((shaft if crown1.is_empty else crown1, body_top, mid_z))
+    segs.append((shaft if crown2.is_empty else crown2, mid_z, roof))
+    return segs
+
+
+def diamond_towers_ab(g) -> list[tuple[list, float, float]]:
+    """台北之星 Diamond Towers 一館（A、B 雙塔，2021 竣工，丹下憲孝）：臺北市使用執照 111使字第0039號，
+    地上 30 層、地下 7 層、建物高度 124.2 m。1–4F 連通商場裙樓（新光三越一館，0–24 m），
+    5F 轉換公設層附中庭空中廊道（24–30 m），上方分立西側 A 棟與東側 B 棟兩座獨立塔樓（中央留約 17 m 棟距）。"""
+    import shapely
+
+    m, back = _meters(g)
+    x0, y0, x1, y1 = m.bounds
+    w, h = x1 - x0, y1 - y0
+    # 依 OSM 外框實測分界：A 棟占西側 39%、中央留 19% 棟距（約 17.5 m）、B 棟占東側 42%
+    a_poly = m.intersection(shapely.box(x0 - 1, y0 - 1, x0 + w * 0.39, y1 + 1))
+    b_poly = m.intersection(shapely.box(x0 + w * 0.58, y0 - 1, x1 + 1, y1 + 1))
+    cy = (y0 + y1) / 2
+    bridge = m.intersection(shapely.box(x0 + w * 0.38, cy - min(3.5, h * 0.16), x0 + w * 0.59, cy + min(3.5, h * 0.16)))
+    segs: list[tuple[list, float, float]] = [(_coords(g), 0, 24.0)]
+    if not bridge.is_empty:
+        segs.append((_coords(back(bridge)), 24.0, 30.0))
+    for tower in (a_poly, b_poly):
+        if not tower.is_empty:
+            for poly, z0, z1 in _diamond_tower(tower, 24.0, 112.0, 124.2):
+                segs.append((_coords(back(poly)), z0, z1))
+    return segs
+
+
+def diamond_towers_c(g) -> list[tuple[list, float, float]]:
+    """台北之星 Diamond Towers 二館／台北星鑽（C 棟，2021 竣工，丹下憲孝）：臺北市使用執照 111使字第0040號，
+    地上 31 層、地下 7 層、建物高度 125.4 m。1–4F 商場裙樓（0–24 m），5–31F 獨立住宅塔樓與鑽石冠頂。"""
+    m, back = _meters(g)
+    segs: list[tuple[list, float, float]] = [(_coords(g), 0, 24.0)]
+    for poly, z0, z1 in _diamond_tower(m, 24.0, 113.0, 125.4):
+        segs.append((_coords(back(poly)), z0, z1))
+    return segs
+
+
 def taipei_council(g) -> list[tuple[list, float, float]]:
     """臺北市議會（1990）：後方方形主樓約 33 m、平頂；南側圓鼓（議事廳）約 22 m，底層柱廊內縮約 9 m 高。
     高度依街景照片以外框寬度比例估算；樓層數無公開資料，只畫外型。
@@ -369,6 +417,8 @@ REPLACED_PARTS = {"osm:1052759759", "osm:r19378990"}
 # OSM 建物本身還沒填樓層時的已知地標地上樓層（讓地圖 Hover 與點選卡片一致，不顯示「樓層未知」）
 MODEL_FLOORS = {
     "osm:1339580862": 47,  # 台北天空塔（臺北市使用執照 地上 47 層、地下 5 層）
+    "osm:1034076815": 30,  # 台北之星 Diamond Towers A、B 棟（臺北市使用執照 111使字第0039號）
+    "osm:964271873": 31,   # 台北之星 Diamond Towers C 棟／台北星鑽（臺北市使用執照 111使字第0040號）
 }
 
 # OSM 建物 uid → 模型
@@ -385,6 +435,8 @@ MODELS = {
     "osm:1131522119": fubon_a25_podium,
     "osm:383731055": tao_zhu_yin_yuan,
     "osm:1339580862": sky_taipei,
+    "osm:1034076815": diamond_towers_ab,
+    "osm:964271873": diamond_towers_c,
     "osm:229737339": taipei_council,
     "osm:442195153": taipei_dome,
     "osm:244001544": taipei_arena,

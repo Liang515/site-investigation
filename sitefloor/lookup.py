@@ -77,7 +77,8 @@ SELECT idx, min(tlvl) AS tlvl, count(*) AS t_n,
        count(DISTINCT county || '/' || coalesce(town, '')) FILTER (WHERE town IS NOT NULL) AS t_ntown,
        any_value(fl.fl_floors) AS t_floors,
        count(DISTINCT total_floors) AS t_nfloors,
-       mode(structure) AS t_structure, mode(btype) AS t_btype,
+       mode(structure) AS t_structure,
+       coalesce(mode(btype) FILTER (WHERE btype IS NOT NULL AND btype <> '其他'), mode(btype)) AS t_btype,
        max(built_year) AS t_year, max(trade_date) AS t_last,
        any_value(county) AS t_county, any_value(town) AS t_town,
        string_agg(DISTINCT source, '、') AS t_source
@@ -546,8 +547,8 @@ WITH k AS (
 )
 SELECT k.i, p.usage AS p_usage, p.usage_floors AS p_usage_floors, p.zoning AS p_zoning FROM k
 JOIN permits p ON p.county = k.county AND p.town = k.town AND p.base = k.b
-WHERE p.usage IS NOT NULL AND NOT p.small
-QUALIFY row_number() OVER (PARTITION BY k.i ORDER BY k.pri, p.year DESC) = 1"""
+WHERE (p.usage IS NOT NULL OR p.zoning IS NOT NULL) AND NOT p.small
+QUALIFY row_number() OVER (PARTITION BY k.i ORDER BY k.pri, (p.usage IS NULL), p.year DESC) = 1"""
 
 
 def _add_usage(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> pd.DataFrame:
@@ -557,17 +558,19 @@ def _add_usage(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> pd.DataFrame
     for c in ("usage", "zoning"):
         if c not in df:
             df[c] = None
-    has = df.index.isin(p.index)
     df["usage_source"] = None
     df.loc[df.usage.notna(), "usage_source"] = "實價登錄"
     df["usage_floors"] = None
-    if has.any():
-        rows = p.loc[df.index[has]]
-        df.loc[has, "usage"] = rows.p_usage.to_numpy()
-        df.loc[has, "usage_floors"] = rows.p_usage_floors.to_numpy()
-        df.loc[has, "usage_source"] = "使用執照"
-        z = has & df.index.isin(p.index[p.p_zoning.notna()])
-        df.loc[z, "zoning"] = p.loc[df.index[z], "p_zoning"].to_numpy()
+    if len(p):
+        u_idx = df.index[df.index.isin(p.index[p.p_usage.notna()])]
+        if len(u_idx):
+            rows = p.loc[u_idx]
+            df.loc[u_idx, "usage"] = rows.p_usage.to_numpy()
+            df.loc[u_idx, "usage_floors"] = rows.p_usage_floors.to_numpy()
+            df.loc[u_idx, "usage_source"] = "使用執照"
+        z_idx = df.index[df.index.isin(p.index[p.p_zoning.notna()])]
+        if len(z_idx):
+            df.loc[z_idx, "zoning"] = p.loc[z_idx, "p_zoning"].to_numpy()
     return df
 
 
@@ -723,19 +726,30 @@ def _mode(vals: list):
 
 def building_attrs(con: duckdb.DuckDBPyConnection, doors) -> dict:
     """一棟建物的構造、建物型態、年份、地下樓層，從棟內門牌（doors：county, town, base）的實價登錄與使照取。
-    和查地址同一套優先序：實價登錄（棟內各筆成交取眾數）> 使用執照（取最新一張）。沒有的欄位不回傳。"""
+    和查地址同一套優先序：實價登錄（棟內各筆成交取眾數，排除無資訊的「其他」）> 使用執照（排除附屬小使照，取最新一張）。
+    之號門牌本身沒有實價／使照時退回主號（與查地址一致）。沒有的欄位不回傳。"""
     rows = _door_rows(doors)
     if not rows:
         return {}
     args = [[r[0] for r in rows], [r[1] or "" for r in rows], [r[2] for r in rows]]
-    keys = ("WITH k AS (SELECT DISTINCT unnest(?::VARCHAR[]) AS county, unnest(?::VARCHAR[]) AS town, "
-            "unnest(?::VARCHAR[]) AS base)")
+    keys = (
+        "WITH d AS (SELECT DISTINCT unnest(?::VARCHAR[]) AS county, unnest(?::VARCHAR[]) AS town, "
+        "unnest(?::VARCHAR[]) AS base), "
+        "k AS (SELECT county, town, base AS orig, base, 0 AS pri FROM d "
+        "UNION ALL SELECT county, town, base AS orig, regexp_replace(base, '之\\d+號$', '號'), 1 "
+        "FROM d WHERE regexp_matches(base, '之\\d+號$'))"
+    )
     out: dict = {}
     try:
-        t = con.execute(f"""{keys}
-            SELECT mode(t.structure), mode(t.btype), mode(t.built_year) FROM k
-            JOIN trades t ON t.county = k.county AND t.base = k.base
-             AND (k.town = '' OR t.town IS NULL OR t.town = k.town)""", args).fetchone()
+        t = con.execute(f"""{keys},
+            m AS (SELECT k.county, k.town, k.orig, k.pri, t.structure, t.btype, t.built_year
+                  FROM k JOIN trades t ON t.county = k.county AND t.base = k.base
+                   AND (k.town = '' OR t.town IS NULL OR t.town = k.town)),
+            best AS (SELECT * FROM m QUALIFY pri = min(pri) OVER (PARTITION BY county, town, orig))
+            SELECT mode(structure),
+                   coalesce(mode(btype) FILTER (WHERE btype IS NOT NULL AND btype <> '其他'), mode(btype)),
+                   mode(built_year)
+            FROM best""", args).fetchone()
     except duckdb.CatalogException:
         t = None
     if t:
@@ -748,7 +762,8 @@ def building_attrs(con: duckdb.DuckDBPyConnection, doors) -> dict:
         p = con.execute(f"""{keys}
             SELECT p.structure, p.year, p.floors_below FROM k
             JOIN permits p ON p.county = k.county AND p.town = k.town AND p.base = k.base
-            ORDER BY p.year DESC NULLS LAST LIMIT 1""", args).fetchone()
+            WHERE NOT p.small
+            ORDER BY k.pri, p.year DESC NULLS LAST LIMIT 1""", args).fetchone()
     except duckdb.CatalogException:
         p = None
     if p:
@@ -775,19 +790,26 @@ def building_risk(con: duckdb.DuckDBPyConnection, doors) -> dict:
     lons = [r[3] if len(r) > 3 else None for r in rows]
 
     recs: list[dict] = [{"county": cs[i], "town": ts[i], "base": bs[i], "lon": lons[i],
-                         "usage": None, "zoning": None, "usage_source": None, "usage_floors": None}
+                         "usage": None, "zoning": None, "usage_source": None, "zoning_source": None,
+                         "usage_floors": None}
                         for i in range(n)]
+    rk_cte = (
+        "WITH rk0 AS (SELECT unnest(?::INTEGER[]) AS i, unnest(?::VARCHAR[]) AS county, "
+        "unnest(?::VARCHAR[]) AS town, unnest(?::VARCHAR[]) AS base), "
+        "rk AS (SELECT i, county, town, base, 0 AS pri FROM rk0 "
+        "UNION ALL SELECT i, county, town, regexp_replace(base, '之\\d+號$', '號'), 1 "
+        "FROM rk0 WHERE regexp_matches(base, '之\\d+號$'))"
+    )
     cov: list[tuple[str, str]] | None = None
     try:
         cov = con.execute("SELECT kind, county FROM risk_coverage").fetchall()
     except duckdb.CatalogException:
         pass
     if cov is not None:
-        cur = con.execute("""
-            WITH rk AS (SELECT unnest(?::INTEGER[]) AS i, unnest(?::VARCHAR[]) AS county,
-                               unnest(?::VARCHAR[]) AS town, unnest(?::VARCHAR[]) AS base)
+        cur = con.execute(f"""{rk_cte}
             SELECT rk.i, r.* EXCLUDE (county, town, base) FROM rk
-            JOIN door_risk r ON r.county = rk.county AND r.town = rk.town AND r.base = rk.base""",
+            JOIN door_risk r ON r.county = rk.county AND r.town = rk.town AND r.base = rk.base
+            QUALIFY row_number() OVER (PARTITION BY rk.i ORDER BY rk.pri) = 1""",
             [idxs, cs, ts, bs])
         rcols = [c[0] for c in cur.description]
         for row in cur.fetchall():
@@ -797,23 +819,25 @@ def building_risk(con: duckdb.DuckDBPyConnection, doors) -> dict:
     for rec in recs:
         if rec.get("usage") is not None:
             rec["usage_source"] = "實價登錄"
+        if rec.get("zoning") is not None:
+            rec["zoning_source"] = "實價登錄"
     try:
-        prows = con.execute("""
-            WITH rk AS (SELECT unnest(?::INTEGER[]) AS i, unnest(?::VARCHAR[]) AS county,
-                               unnest(?::VARCHAR[]) AS town, unnest(?::VARCHAR[]) AS base)
+        prows = con.execute(f"""{rk_cte}
             SELECT rk.i, p.usage, p.usage_floors, p.zoning FROM rk
             JOIN permits p ON p.county = rk.county AND p.town = rk.town AND p.base = rk.base
-            WHERE p.usage IS NOT NULL AND NOT p.small
-            QUALIFY row_number() OVER (PARTITION BY rk.i ORDER BY p.year DESC) = 1""",
+            WHERE (p.usage IS NOT NULL OR p.zoning IS NOT NULL) AND NOT p.small
+            QUALIFY row_number() OVER (PARTITION BY rk.i ORDER BY rk.pri, (p.usage IS NULL), p.year DESC) = 1""",
             [idxs, cs, ts, bs]).fetchall()
     except duckdb.CatalogException:
         prows = []
     for i, p_usage, p_uf, p_zoning in prows:
-        recs[i]["usage"] = _clean_val(p_usage)
-        recs[i]["usage_floors"] = _clean_val(p_uf)
-        recs[i]["usage_source"] = "使用執照"
+        if _clean_val(p_usage) is not None:
+            recs[i]["usage"] = _clean_val(p_usage)
+            recs[i]["usage_floors"] = _clean_val(p_uf)
+            recs[i]["usage_source"] = "使用執照"
         if _clean_val(p_zoning) is not None:
             recs[i]["zoning"] = _clean_val(p_zoning)
+            recs[i]["zoning_source"] = "使用執照"
     if cov is not None:
         covered_map = {k: {c for kk, c in cov if kk == k} for k in RISK_HAZARDS}
         for rec in recs:
@@ -833,14 +857,14 @@ def building_risk(con: duckdb.DuckDBPyConnection, doors) -> dict:
             out[k] = NOT_IN_ZONE if any(v == NOT_IN_ZONE for v in vals) else NO_MAP
         else:
             out[k] = None
-    # 使用性質：棟內有使照用途的門牌優先（整棟核准用途），其次實價登錄眾數
-    permit_recs = [rec for rec in recs if rec.get("usage_source") == "使用執照"]
-    src = permit_recs or recs
-    for k in ("usage", "zoning"):
-        out[k] = _mode([rec[k] for rec in src if rec.get(k) is not None])
-    pick = [rec for rec in src if out["usage"] is not None and rec.get("usage") == out["usage"]]
+    # 使用性質與使用分區各自獨立優先取使照（整棟核准），沒有再退回實價登錄眾數
+    use_src = [rec for rec in recs if rec.get("usage_source") == "使用執照"] or recs
+    out["usage"] = _mode([rec["usage"] for rec in use_src if rec.get("usage") is not None])
+    pick = [rec for rec in use_src if out["usage"] is not None and rec.get("usage") == out["usage"]]
     out["usage_source"] = pick[0]["usage_source"] if pick else None
     out["usage_floors"] = next((rec["usage_floors"] for rec in pick if rec.get("usage_floors") is not None), None)
+    zon_src = [rec for rec in recs if rec.get("zoning_source") == "使用執照"] or recs
+    out["zoning"] = _mode([rec["zoning"] for rec in zon_src if rec.get("zoning") is not None])
     fs = [(float(rec["fire_station_m"]), rec.get("fire_station")) for rec in recs if rec.get("fire_station_m") is not None]
     if fs:
         fm, fname = min(fs, key=lambda x: x[0])

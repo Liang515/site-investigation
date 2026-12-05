@@ -157,3 +157,28 @@ def test_taipei_council_block_and_drum():
     colonnade = [s for s in segs if s[1] == 0 and s[2] < 22]
     assert colonnade and shapely.Polygon(colonnade[0][0][0]).area < shapely.Polygon(lo[0][0][0]).area
     assert MODELS["osm:229737339"] is taipei_council and "osm:229737339" not in MODEL_FLOORS  # 樓層不明，只畫外型
+
+
+def test_diamond_towers_three_towers_and_podium():
+    """台北之星三棟大樓：A、B 雙塔共 4 層裙樓＋中庭空橋＋左右兩座獨立 30 層塔樓（124.2 m）；C 棟 31 層（125.4 m）。"""
+    import shapely
+
+    from sitefloor.models import MODEL_FLOORS, MODELS, diamond_towers_ab, diamond_towers_c
+
+    g_ab = shapely.box(121.54142, 25.04118, 121.54236, 25.04139)  # 約 95×23 m
+    segs_ab = diamond_towers_ab(g_ab)
+    assert segs_ab[0][1:] == (0, 24.0)  # 1–4F 裙樓
+    assert abs(max(z1 for _, _, z1 in segs_ab) - 124.2) < 1e-6
+    shafts = [shapely.Polygon(r[0]) for r, z0, z1 in segs_ab if z0 == 24.0 and z1 > 100]
+    assert len(shafts) == 2
+    west, east = sorted(shafts, key=lambda p: p.centroid.x)
+    assert east.bounds[0] > west.bounds[2]  # A、B 兩棟之間有明確棟距
+
+    g_c = shapely.box(121.54255, 25.04117, 121.54277, 25.04138)  # 約 22×23 m
+    segs_c = diamond_towers_c(g_c)
+    assert segs_c[0][1:] == (0, 24.0)
+    assert abs(max(z1 for _, _, z1 in segs_c) - 125.4) < 1e-6
+    areas_c = [shapely.Polygon(r[0]).area for r, _, _ in segs_c]
+    assert areas_c == sorted(areas_c, reverse=True)  # 裙樓 → 塔身 → 鑽石冠頂逐段內縮
+    assert MODELS["osm:1034076815"] is diamond_towers_ab and MODEL_FLOORS["osm:1034076815"] == 30
+    assert MODELS["osm:964271873"] is diamond_towers_c and MODEL_FLOORS["osm:964271873"] == 31

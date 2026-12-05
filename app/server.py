@@ -33,6 +33,7 @@ from sitefloor import lookup as lookup_mod
 from sitefloor.db import connect
 from sitefloor.lookup import (
     COLUMNS,
+    RISK_HAZARDS,
     TP_PERMIT_SOURCE,
     building_attrs,
     building_risk,
@@ -479,14 +480,15 @@ def api_dashboard(county: str = "", town: str = ""):
     return JSONResponse(out, headers={"Cache-Control": "public, max-age=3600"})
 
 
-def _project_name(cur, county: str | None, town: str | None, bases: list[str]) -> str | None:
+def _project_name(cur, county: str | None, town: str | None, bases: list[str], *, alias_only: bool = False) -> str | None:
     """從 bldg_names 補查建物／建案名稱（人工別名 > 實價預售建案 > OSM 名稱）。"""
     clean = [b for b in bases if b]
     if not county or not clean or not _has_table("bldg_names"):
         return None
+    extra = " AND source = 'alias'" if alias_only else ""
     row = cur.execute(
-        """SELECT name FROM bldg_names
-           WHERE county = ? AND (? IS NULL OR town = ?) AND list_contains(?, base)
+        f"""SELECT name FROM bldg_names
+           WHERE county = ? AND (? IS NULL OR town = ?) AND list_contains(?, base){extra}
            ORDER BY source = 'alias' DESC, source = 'presale' DESC, n DESC LIMIT 1""",
         [county, town, town, clean],
     ).fetchone()
@@ -780,20 +782,70 @@ def _building_doors(uid: str, lon, lat, *, uids: list[str] | None = None) -> tup
     return [near], f"這棟建物沒有門牌，建物風險資訊依最近的門牌（{near[1]}{near[2]}）判斷"
 
 
-def _merge_attrs(out: dict, attrs: dict) -> None:
-    """棟內門牌的實價登錄／使照蓋過建物圖的構造、型態、年份、地下樓層（和查地址同優先序）；人工校正的不動。"""
-    if out.get("year") is not None and (out.get("source") == "人工校正" or out.get("year_kind") == "竣工年（人工校正）"):
+_LOCATION_RISK = (*RISK_HAZARDS, "fire_station", "fire_station_m", "hydrant_m", "hydrants_100m")
+
+# OSM building 標籤 → 中文建物型態（僅在實價登錄與建物圖都沒有型態時當備援；yes 等泛稱不填）
+_OSM_BTYPE = {
+    "apartments": "集合住宅",
+    "house": "透天／住宅", "detached": "透天／住宅", "terrace": "連棟住宅", "semidetached_house": "雙併住宅",
+    "residential": "住宅", "dormitory": "宿舍",
+    "school": "學校", "university": "學校", "college": "學校", "kindergarten": "學校",
+    "hospital": "醫院／醫療", "clinic": "醫院／醫療",
+    "hotel": "旅館／飯店", "office": "辦公大樓",
+    "commercial": "商業／商場", "retail": "商業／商場", "supermarket": "商業／商場",
+    "industrial": "工廠／倉庫", "warehouse": "工廠／倉庫", "factory": "工廠／倉庫",
+    "temple": "宗教建築", "church": "宗教建築", "shrine": "宗教建築", "chapel": "宗教建築", "religious": "宗教建築",
+    "stadium": "體育場館", "sports_hall": "體育場館", "sports_centre": "體育場館", "grandstand": "體育場館",
+    "public": "公共建築", "civic": "公共建築", "government": "公共建築", "library": "公共建築", "museum": "公共建築",
+    "train_station": "車站／交通設施", "transportation": "車站／交通設施",
+}
+
+
+def _tp_build_permit(cur, permit_no: str | None) -> dict | None:
+    """用臺北建照套繪圖的建照號（permit_no）查對應的使用執照（tp_build_permits）。"""
+    if not permit_no or not _has_table("tp_build_permits"):
+        return None
+    r = cur.execute(
+        """SELECT floors_below, structure, year, usage, usage_floors, zoning, town, base
+           FROM tp_build_permits WHERE build_permit_no = ? LIMIT 1""",
+        [permit_no],
+    ).fetchone()
+    if not r:
+        return None
+    cols = ("floors_below", "structure", "year", "usage", "usage_floors", "zoning", "town", "base")
+    return {k: (None if isinstance(v, float) and math.isnan(v) else v) for k, v in zip(cols, r)}
+
+
+def _merge_attrs(out: dict, attrs: dict, *, keep_permit: bool = False) -> None:
+    """棟內門牌的實價登錄／使照蓋過建物圖的構造、型態、年份、地下樓層（和查地址同優先序）；人工校正的不動。
+    keep_permit：建照號已精確對到本棟使照時，不被同址其他較新使照的地下樓層／竣工年蓋掉。"""
+    if out.get("year") is not None and (out.get("source") == "人工校正" or out.get("year_kind") == "竣工年（人工校正）"
+                                        or (keep_permit and attrs.get("year_kind") == "竣工年（使照）")):
         attrs = {k: v for k, v in attrs.items() if k not in ("year", "year_kind")}
-    if out.get("floors_below") is not None and out.get("source") == "人工校正":
+    if out.get("floors_below") is not None and (out.get("source") == "人工校正" or keep_permit):
         attrs.pop("floors_below", None)
     out.update(attrs)
 
 
-def _with_risk(out: dict, *, uids: list[str] | None = None) -> dict:
+def _with_risk(out: dict, *, uids: list[str] | None = None,
+               permit_doors: list[tuple] | None = None, keep_permit: bool = False) -> dict:
     doors, note = _building_doors(out["uid"], out.get("lon"), out.get("lat"), uids=uids)
-    if not note:  # 棟內門牌的構造、型態、年份、地下樓層（借用最近門牌時不套，那不是這棟的）
-        _merge_attrs(out, building_attrs(_cur(), doors))
-    out.update(building_risk(_cur(), doors))
+    # 建照套繪圖無門牌點位但使照有核准門牌時，不用跨街最近門牌、改用使照門牌查災害與消防（不拿該址的實價／他照蓋掉本棟）
+    used_permit_door = False
+    if (note or not doors) and permit_doors:
+        doors, note = permit_doors, None
+        used_permit_door = True
+    if not note and not used_permit_door:  # 棟內門牌的構造、型態、年份、地下樓層（借用最近門牌時不套，那不是這棟的）
+        _merge_attrs(out, building_attrs(_cur(), doors), keep_permit=keep_permit)
+    risk_data = building_risk(_cur(), doors)
+    if note:
+        # 借用附近別棟門牌時，只取位置性的災害與消防防護，不把別棟的用途、分區、鄰棟距、工廠錯套到本棟
+        risk_data = {k: v for k, v in risk_data.items() if k in _LOCATION_RISK}
+    elif keep_permit:
+        for k in ("usage", "usage_floors", "usage_source", "zoning"):
+            if out.get(k) is not None and (used_permit_door or risk_data.get(k) is None):
+                risk_data.pop(k, None)
+    out.update(risk_data)
     out.update(firecode.required(out.get("floors_above")))
     out["shed_flag"] = firecode.shed(out.get("structure"), out.get("floors_above"), out.get("btype"), out.get("usage"),
                                      out.get("factory_n"))
@@ -806,7 +858,7 @@ def _with_risk(out: dict, *, uids: list[str] | None = None) -> dict:
         out["town"] = min(t for t, c in counts.items() if c == top)
     if note:
         out["risk_note"] = note
-    else:  # 棟內門牌的成交紀錄（借用最近門牌時不列，那不是這棟的）
+    elif not used_permit_door:  # 棟內門牌的成交紀錄（借用最近門牌或僅使照門牌時不列）
         out["trades"] = trade_records(_cur(), [(d[0], d[1] or "", d[2]) for d in doors],
                                       has_price=_has_column("trades", "total_price"))
     return out
@@ -848,11 +900,12 @@ def _osm_part(uid: str, risk: bool = True) -> dict:
                       [uid]).fetchone()
     pname = out.get("name") or ""
     if fix:
-        out.update(floors_above=fix[0], floors_below=fix[1], year=fix[2],
-                   year_kind="竣工年（人工校正）" if fix[2] is not None else None, source="人工校正",
-                   note="；".join(x for x in (fix[4], fix[3]) if x))
+        out.update(floors_above=fix[0], floors_below=fix[1] if fix[1] is not None else out.get("floors_below"),
+                   year=fix[2] if fix[2] is not None else out.get("year"),
+                   year_kind="竣工年（人工校正）" if fix[2] is not None else out.get("year_kind"),
+                   source="人工校正", note="；".join(x for x in (fix[4], fix[3]) if x))
     else:
-        out.update(floors_above=levels, floors_below=None, year=None, year_kind=None, source="OpenStreetMap 分棟",
+        out.update(floors_above=levels, source="OpenStreetMap 分棟",
                    note=f"{pname}的分棟（OSM building:part）；整棟資料請點主體")
     out.update(uid=uid, parent_uid=parent)
     return out
@@ -868,15 +921,19 @@ def _osm_building(uid: str, risk: bool = True) -> dict:
         if cur.execute("SELECT count(*) FROM osm_parts WHERE uid = ?", [uid]).fetchone()[0]:
             return _osm_part(uid, risk)
         raise HTTPException(404)
-    u, name, _btype, levels, tf, h, lon, lat, cf, pf = r
+    u, name, osm_btype, levels, tf, h, lon, lat, cf, pf = r
     door_rows = cur.execute(
         "SELECT county, town, base, count(*) OVER () FROM door_osm WHERE osm_uid = ? ORDER BY 2, 3 LIMIT 30",
         [uid]).fetchall()
     addrs = [t + b for _, t, b, _ in door_rows]
     n = int(door_rows[0][3]) if door_rows else 0
     county = door_rows[0][0] if door_rows else None
-    if not name and door_rows and county:
-        name = _project_name(cur, county, door_rows[0][1], [b for _, _, b, _ in door_rows])
+    if door_rows and county:
+        bases = [b for _, _, b, _ in door_rows]
+        if not name:
+            name = _project_name(cur, county, door_rows[0][1], bases)
+        elif (alias := _project_name(cur, county, door_rows[0][1], bases, alias_only=True)) and alias not in name:
+            name = f"{alias}（{name}）"
     below = year = None
     if cf is not None:  # 人工校正的地下樓層、竣工年
         below, year = cur.execute(
@@ -895,7 +952,7 @@ def _osm_building(uid: str, risk: bool = True) -> dict:
     if h is not None:
         note.append(f"OSM 標高 {h:g} m（地圖高度統一用 樓層×3.2m）")
     out = {"uid": u, "source": src, "floors_above": known_floors, "floors_below": below,
-           "structure": None, "btype": None, "year": year,
+           "structure": None, "btype": _OSM_BTYPE.get(osm_btype), "year": year,
            "year_kind": "竣工年（人工校正）" if year is not None else None, "lon": lon, "lat": lat, "addresses": addrs, "n_units": n,
            "note": "；".join(note), "osm": True, "county": county, "name": name}
     # 有手工模型的地標：外型與高度是照實物畫的，不拿附近門牌的推估樓層蓋上去（地圖 Hover 也是顯示樓層未知）
@@ -923,12 +980,17 @@ def _building(uid: str, risk: bool = True) -> dict:
         return _osm_building(uid, risk)
     cur = _cur()
     has_annex = _has_column("buildings", "annex")
-    annex_col = ", annex" if has_annex else ""
+    has_pno = _has_column("buildings", "permit_no")
+    extra_cols = (", annex" if has_annex else "") + (", permit_no" if has_pno else "")
     row = cur.execute(f"""SELECT uid, county, source, floors_above, floors_below, structure, btype,
-                          year, year_kind, lon, lat{annex_col} FROM buildings WHERE uid = ?""", [uid]).fetchone()
+                          year, year_kind, lon, lat{extra_cols} FROM buildings WHERE uid = ?""", [uid]).fetchone()
     if row is None:
         raise HTTPException(404)
-    is_annex = bool(row[-1]) if has_annex else False
+    idx = len(_BLDG_COLS)
+    is_annex = bool(row[idx]) if has_annex else False
+    if has_annex:
+        idx += 1
+    permit_no = row[idx] if has_pno else None
     uids = _door_uids(uid)
     door_rows = cur.execute("""
         SELECT county, town, base, sum(count(*)) OVER () FROM addresses
@@ -937,7 +999,29 @@ def _building(uid: str, risk: bool = True) -> dict:
     addrs = [t + b for _, t, b, _ in door_rows]
     n = int(door_rows[0][3]) if door_rows else 0
     out = {k: (None if isinstance(v, float) and math.isnan(v) else v) for k, v in zip(_BLDG_COLS, row)}
-    name = _project_name(cur, out.get("county"), door_rows[0][1] if door_rows else None, [b for _, _, b, _ in door_rows])
+    if out.get("year") is None:
+        out["year_kind"] = None
+    # 臺北建照套繪圖以建照號精確對應使用執照（補上地下樓層、竣工年、用途、逐層用途、使用分區與無門牌建物的使照門牌）
+    bp = _tp_build_permit(cur, permit_no) if not is_annex else None
+    permit_doors: list[tuple] | None = None
+    if bp:
+        if bp["floors_below"] is not None:
+            out["floors_below"] = bp["floors_below"]
+        if bp["structure"] and not out.get("structure"):
+            out["structure"] = bp["structure"]
+        if bp["year"] is not None and (out.get("year") is None or out.get("year_kind") == "建照年"):
+            out["year"], out["year_kind"] = bp["year"], "竣工年（使照）"
+        if bp["usage"]:
+            out["usage"], out["usage_floors"], out["usage_source"] = bp["usage"], bp["usage_floors"], "使用執照"
+        if bp["zoning"]:
+            out["zoning"] = bp["zoning"]
+        if not addrs and bp["town"] and bp["base"]:
+            addrs = [bp["town"] + bp["base"]]
+            n = 1
+            out["town"] = bp["town"]
+            permit_doors = [(out["county"], bp["town"], bp["base"], out.get("lon"))]
+    name = (_project_name(cur, out.get("county"), door_rows[0][1], [b for _, _, b, _ in door_rows])
+            if door_rows else None)
     out.update(addresses=addrs, n_units=n, name=name)
     if is_annex:
         out["note"] = (f"同一張建照拆出來的附屬小外框；套繪圖記的 {out['floors_above']} 層是整張建照的最高樓層，"
@@ -949,7 +1033,7 @@ def _building(uid: str, risk: bool = True) -> dict:
         if d := _floors_from_doors(full):
             out.update({k: d[k] for k in ("floors_above", "floors_below", "source")})
             out["note"] = d["note"]
-    return _with_risk(out, uids=uids) if risk else out
+    return _with_risk(out, uids=uids, permit_doors=permit_doors, keep_permit=bool(bp)) if risk else out
 
 
 # ── 用選的查地址：縣市 → 鄉鎮市區 → 路街 → 巷弄 → 門牌號 ──

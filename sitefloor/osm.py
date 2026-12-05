@@ -25,6 +25,7 @@ from pathlib import Path
 import geopandas as gpd
 import pandas as pd
 import pyogrio
+import shapely
 
 from sitefloor.db import connect
 
@@ -179,6 +180,67 @@ def assign_doors(doors: pd.DataFrame, b: gpd.GeoDataFrame) -> pd.DataFrame:
     return pd.DataFrame({"county": j.county, "town": j.town, "base": j.base, "osm_uid": j.uid})
 
 
+NEAR_DOOR_MAX_M = 2.5  # 門牌點常落在騎樓／建築線（外框外 1–2.5m）；只補「完全沒有框內門牌」的 OSM 建物
+
+
+def assign_tp_overlap_doors(con, doors: pd.DataFrame, b: gpd.GeoDataFrame, matched: pd.DataFrame) -> pd.DataFrame:
+    """未落入任何 OSM 外框、但已對到臺北建照外框（tp:*）的門牌：若 OSM 外框與該建照外框高度重疊（osm>=50%、tp>=30%，
+    實測樓層一致率 97%），補歸入該 OSM 建物。解決台北之星、統創龍騰等主門牌落在騎樓外 4–7m 導致 OSM 建物缺門牌的問題。"""
+    cols = ["county", "town", "base", "osm_uid"]
+    if "bldg_uid" not in doors or doors.bldg_uid.isna().all():
+        return pd.DataFrame(columns=cols)
+    tp = con.execute("""SELECT uid, wkb FROM buildings
+                        WHERE permit_no IS NOT NULL AND NOT coalesce(annex, false) AND wkb IS NOT NULL""").df()
+    if tp.empty:
+        return pd.DataFrame(columns=cols)
+    tpg = gpd.GeoDataFrame(tp[["uid"]].rename(columns={"uid": "bldg_uid"}),
+                           geometry=gpd.GeoSeries.from_wkb(tp.wkb.map(bytes), crs=4326), crs=4326).to_crs(3826)
+    ob = b[~b.building.isin(NO_TRADE_FLOORS)][["uid", "geometry"]].copy()
+    x0, y0, x1, y1 = tpg.to_crs(4326).total_bounds
+    ob = ob.cx[x0:x1, y0:y1].to_crs(3826)
+    if ob.empty:
+        return pd.DataFrame(columns=cols)
+    j = gpd.sjoin(ob, tpg, predicate="intersects")
+    if j.empty:
+        return pd.DataFrame(columns=cols)
+    og = shapely.make_valid(ob.geometry.loc[j.index].values)
+    tg = shapely.make_valid(tpg.geometry.loc[j.index_right].values)
+    ia = shapely.area(shapely.intersection(og, tg))
+    good = j[(ia / shapely.area(og) >= 0.5) & (ia / shapely.area(tg) >= 0.3)].copy()
+    if good.empty:
+        return pd.DataFrame(columns=cols)
+    good["ia"] = ia[(ia / shapely.area(og) >= 0.5) & (ia / shapely.area(tg) >= 0.3)]
+    # 一個建照外框若涵蓋多個 OSM 外框，取重疊面積最大的那棟（通常是主建物）
+    best = good.sort_values("ia", ascending=False).drop_duplicates("bldg_uid")[["bldg_uid", "uid"]]
+    done = set(zip(matched.county, matched.town, matched.base))
+    cand = doors[doors.bldg_uid.notna()]
+    miss = cand[[k not in done for k in zip(cand.county, cand.town, cand.base)]]
+    m = miss.merge(best, on="bldg_uid")
+    return m[["county", "town", "base", "uid"]].rename(columns={"uid": "osm_uid"})
+
+
+def assign_near_doors(doors: pd.DataFrame, b: gpd.GeoDataFrame, matched: pd.DataFrame,
+                      max_m: float = NEAR_DOOR_MAX_M) -> pd.DataFrame:
+    """仍未歸屬的門牌若在「目前零門牌」的 OSM 建物邊界 max_m 公尺內，且兩邊都有樓層時相差 <=1 層，
+    補歸入該 OSM 建物（不影響已有框內門牌的建物，也不污染 same_osm 準確率）。"""
+    cols = ["county", "town", "base", "osm_uid"]
+    done_doors = set(zip(matched.county, matched.town, matched.base))
+    done_osm = set(matched.osm_uid)
+    miss = doors[[k not in done_doors for k in zip(doors.county, doors.town, doors.base)]].reset_index(drop=True)
+    cand = b[(~b.uid.isin(done_osm)) & (~b.building.isin(NO_TRADE_FLOORS))][["uid", "levels", "geometry"]]
+    if miss.empty or cand.empty:
+        return pd.DataFrame(columns=cols)
+    pts = gpd.GeoDataFrame(miss, geometry=gpd.points_from_xy(miss.lon, miss.lat), crs=4326).to_crs(3826)
+    bg = cand.to_crs(3826)
+    j = gpd.sjoin_nearest(pts, bg, how="left", max_distance=max_m, distance_col="d")
+    j = j[~j.index.duplicated()]
+    j = j[j.uid.notna()]
+    if "t_floors" in j:
+        ok = j.t_floors.isna() | j.levels.isna() | ((j.t_floors - j.levels).abs() <= 1)
+        j = j[ok]
+    return j[["county", "town", "base", "uid"]].rename(columns={"uid": "osm_uid"})
+
+
 def main():
     t = time.time()
     con = connect(write=True)
@@ -186,11 +248,17 @@ def main():
     print(f"  OSM 建物 {len(b):,}，有樓層 {b.levels.notna().sum():,}（{time.time() - t:.0f}s）")
 
     doors = con.execute("""
-        SELECT county, town, base, any_value(lon) AS lon, any_value(lat) AS lat
-        FROM addresses WHERE lon IS NOT NULL AND town IS NOT NULL GROUP BY 1, 2, 3""").df()
-    d_df = assign_doors(doors, b)
+        SELECT a.county, a.town, a.base, any_value(a.lon) AS lon, any_value(a.lat) AS lat,
+               any_value(a.bldg_uid) AS bldg_uid, any_value(t.floors) AS t_floors
+        FROM addresses a LEFT JOIN door_trade t USING (county, town, base)
+        WHERE a.lon IS NOT NULL AND a.town IS NOT NULL GROUP BY 1, 2, 3""").df()
+    d_within = assign_doors(doors, b)
+    d_tp = assign_tp_overlap_doors(con, doors, b, d_within)
+    d_mid = pd.concat([d_within, d_tp], ignore_index=True)
+    d_near = assign_near_doors(doors, b, d_mid)
+    d_df = pd.concat([d_mid, d_near], ignore_index=True).drop_duplicates(["county", "town", "base"])
     con.execute("CREATE OR REPLACE TABLE door_osm AS SELECT * FROM d_df")
-    print(f"  門牌落在 OSM 建物內 {len(d_df):,} / {len(doors):,}")
+    print(f"  門牌對應 OSM {len(d_df):,} / {len(doors):,}（框內 {len(d_within):,}、臺北建照重疊 +{len(d_tp):,}、臨邊 {NEAR_DOOR_MAX_M:g}m +{len(d_near):,}）")
 
     # 棟內門牌的實價樓層眾數；平手取較高（mode() 平手每次結果不同）
     tf = con.execute("""

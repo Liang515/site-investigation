@@ -77,6 +77,26 @@ def test_assign_doors_innermost():
     assert dict(zip(got.base, got.osm_uid)) == {"1號": "osm:tower", "2號": "osm:mall"}
 
 
+def test_assign_near_doors_zero_door_only_and_floor_check():
+    from sitefloor.osm import assign_near_doors
+
+    # 兩棟相隔約 20 m 的 OSM 建物（0.0001° ≈ 10 m）
+    b = gpd.GeoDataFrame(
+        {"uid": ["osm:zero", "osm:has"], "building": ["apartments", "apartments"], "levels": [11, 5]},
+        geometry=[box(121.5350, 25.0420, 121.5352, 25.0422), box(121.5355, 25.0420, 121.5357, 25.0422)],
+        crs=4326,
+    )
+    # 1 號距 osm:zero 約 1.5 m 且 11 層相符；2 號距 osm:zero 約 1.5 m 但 3 層不符；3 號距已有門牌的 osm:has 約 1 m
+    doors = pd.DataFrame({
+        "county": ["臺北市"] * 3, "town": ["大安區"] * 3, "base": ["1號", "2號", "3號"],
+        "lon": [121.5351, 121.5351, 121.5356], "lat": [25.042214, 25.042214, 25.042209],
+        "t_floors": [11, 3, 5],
+    })
+    matched = pd.DataFrame({"county": ["臺北市"], "town": ["大安區"], "base": ["既有號"], "osm_uid": ["osm:has"]})
+    got = assign_near_doors(doors, b, matched, max_m=2.5)
+    assert list(got.base) == ["1號"] and list(got.osm_uid) == ["osm:zero"]
+
+
 def test_round_wkb():
     import shapely
 
