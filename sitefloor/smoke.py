@@ -8,6 +8,7 @@
 """
 
 import json
+import math
 import os
 import sys
 import urllib.request
@@ -16,20 +17,31 @@ from pathlib import Path
 
 PROD_URL = "https://site-investigation.vercel.app"
 # 依排序欄位查詢的主要表：row group 的值域不能重疊（重疊代表平行寫檔打亂了順序，查詢會變慢）
-SORTED = {"addresses": "base", "trades": "base", "door_risk": "base", "pillars": "lat"}
+# 表 → (欄位, 分格大小)；pillars 依 export 的 floor(lat / 0.02) 分格排序，只檢查緯度帶不倒退
+SORTED = {"addresses": ("base", None), "trades": ("base", None), "door_risk": ("base", None), "pillars": ("lat", 0.02)}
 
 CASES = {"台北101": 101, "85大樓": 85, "臺北市中山區松江路169號": 17}
 
 
-def overlapping_row_groups(serve: Path, table: str, col: str) -> int:
-    """相鄰 row group 值域重疊的次數（照排序寫出時為 0）。"""
+def overlapping_row_groups(serve: Path, table: str, col: str, band: float | None = None) -> int:
+    """相鄰 row group 值域重疊的次數（照排序寫出時為 0）。
+
+    band：表先依 floor(col / band) 分格排序時，同一格內值域本來就會重疊，只算「後一塊的最小值落在前一塊最大值
+    那一格之前」（Parquet 存 FLOAT：格內最後一筆 22.6399999 會存成 22.64，兩邊都留 1e-5 的誤差）。
+    """
     import duckdb
 
     rows = duckdb.sql(f"""
         SELECT stats_min_value, stats_max_value FROM parquet_metadata('{serve / table}/*.parquet')
         WHERE path_in_schema = '{col}' ORDER BY file_name, row_group_id""").fetchall()
     conv = float if col in ("lat", "lon") else str
-    return sum(1 for a, b in pairwise(rows) if None not in (a[1], b[0]) and conv(b[0]) < conv(a[1]))
+
+    def behind(a_max, b_min) -> bool:
+        if band is None:
+            return conv(b_min) < conv(a_max)
+        return float(b_min) < math.floor((float(a_max) - 1e-5) / band) * band - 1e-5
+
+    return sum(1 for a, b in pairwise(rows) if None not in (a[1], b[0]) and behind(a[1], b[0]))
 
 
 def prod_version() -> str | None:
@@ -76,10 +88,10 @@ def main() -> int:
     # 舊版匯出：缺成交價格、缺地圖方柱表、row group 順序亂掉
     if not lookup(con, "臺北市大安區辛亥路三段3號").get("trades"):
         bad.append("查不到成交紀錄（部署檔缺成交價格欄位，可能是舊版匯出）")
-    for t, col in SORTED.items():
+    for t, (col, band) in SORTED.items():
         if not (SERVE_DIR / t).exists():
             bad.append(f"部署檔缺 {t} 表（舊版匯出？請先跑 python -m sitefloor.export）")
-        elif n := overlapping_row_groups(SERVE_DIR, t, col):
+        elif n := overlapping_row_groups(SERVE_DIR, t, col, band):
             bad.append(f"{t} 有 {n} 個 row group 順序重疊（舊版匯出，查詢會變慢）")
     # 資料不能比正式站舊
     local = con.execute("SELECT max(trade_date) FILTER (WHERE trade_date <= current_date) FROM trades").fetchall()[0][0]
