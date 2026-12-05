@@ -69,12 +69,36 @@
   ul.notes li { margin: 3px 0; }
   .empty { color: var(--muted); padding: 24px 0; text-align: center; }
   #errBox { margin-top: 12px; padding: 10px 14px; border-radius: 8px; background: var(--lo-soft); color: var(--lo); font-size: 13px; }
+  /* ── 視覺層次：圖示、區域面板漸層、KPI 卡色調 ── */
+  .ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .area-panel { background: linear-gradient(135deg, var(--accent-soft) 0%, color-mix(in srgb, var(--accent-soft) 35%, var(--panel)) 55%, var(--panel) 100%); }
+  .area-panel select { background: var(--panel); }
+  .area-pin { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); flex: none; }
+  .area-pin .ico { width: 18px; height: 18px; }
+  h2.t { display: flex; align-items: center; gap: 9px; }
+  .sec-ico { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); flex: none; }
+  .sec-ico.money { background: var(--mid-soft); color: var(--mid); }
+  .sec-ico.safe { background: var(--lo-soft); color: var(--lo); }
+  .sec-ico.info { background: var(--soft); color: var(--muted); }
+  .head .muted.sub2 { margin-left: 39px; }
+  .kpi { display: flex; gap: 12px; align-items: flex-start; background: var(--panel); box-shadow: var(--shadow); position: relative; overflow: hidden; }
+  .kpi::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--kc, var(--accent)); }
+  .kpi .ki { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; flex: none;
+    background: color-mix(in srgb, var(--kc, var(--accent)) 14%, var(--panel)); color: var(--kc, var(--accent)); }
+  .kpi .ki .ico { width: 18px; height: 18px; }
+  .kpi > div { min-width: 0; }
+  .kpi.k-up { --kc: var(--up); } .kpi.k-down { --kc: var(--down); } .kpi.k-vol { --kc: var(--mid); }
+  .bar .fill { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 55%, var(--panel)), var(--accent)); }
+  .dist > div { padding: 12px 14px; border-radius: 10px; background: var(--soft); border: 1px solid var(--line); }
+  .dist .bar .track { background: var(--panel); }
+  .risk .fill { background: linear-gradient(90deg, color-mix(in srgb, var(--risk) 50%, var(--panel)), var(--risk)); opacity: 1; }
   @media (pointer: coarse) {
     .seg button { min-block-size: 34px; }
   }
   @media (max-width: 640px) {
     select { font-size: 16px; }
     .kpis { grid-template-columns: 1fr 1fr; }
+    .head .muted.sub2 { margin-left: 0; }
     .kpis .kpi:last-child { grid-column: span 2; }
     .dist { grid-template-columns: 1fr; }
     .risk .row { grid-template-columns: 1fr 96px; }
@@ -95,6 +119,7 @@
   </header>
   <div class="area-panel">
     <div class="area">
+      <span class="area-pin" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/></svg></span>
       <select id="county" aria-label="縣市"></select>
       <select id="town" aria-label="鄉鎮市區"></select>
       <span class="asof-pill" id="asof"></span>
@@ -105,7 +130,7 @@
 
   <section class="card data-card" id="price">
     <div class="head">
-      <div><h2>房價走勢</h2><div class="muted">住宅買賣的每坪單價中位數（萬元／坪）</div></div>
+      <div><h2 class="t"><span class="sec-ico money" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-6"/></svg></span>房價走勢</h2><div class="muted sub2">住宅買賣的每坪單價中位數（萬元／坪）</div></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <div class="seg" id="grp" role="group" aria-label="建物型態"></div>
         <div class="seg" id="per" role="group" aria-label="時間粒度">
@@ -122,17 +147,17 @@
   </section>
 
   <section class="card data-card">
-    <div class="head"><div><h2>建物</h2><div class="muted">有實價登錄紀錄的門牌（一個門牌號約為一棟），依最近一筆紀錄的建物資料</div></div></div>
+    <div class="head"><div><h2 class="t"><span class="sec-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4M8 6h.01M12 6h.01M16 6h.01M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01"/></svg></span>建物</h2><div class="muted sub2">有實價登錄紀錄的門牌（一個門牌號約為一棟），依最近一筆紀錄的建物資料</div></div></div>
     <div class="dist" id="dist"></div>
   </section>
 
   <section class="card risk data-card">
-    <div class="head"><div><h2>災害潛勢</h2><div class="muted" id="riskSub">門牌落在各潛勢範圍內的比例；黑線為比較區域</div></div></div>
+    <div class="head"><div><h2 class="t"><span class="sec-ico safe" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>災害潛勢</h2><div class="muted sub2" id="riskSub">門牌落在各潛勢範圍內的比例；黑線為比較區域</div></div></div>
     <div id="risk"></div>
   </section>
 
   <section class="card">
-    <h2>計算方式</h2>
+    <h2 class="t"><span class="sec-ico info" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>計算方式</h2>
     <ul class="notes">
       <li>房價：內政部實價登錄的買賣，限住宅大樓、華廈、公寓、透天厝、套房，每坪單價依實價登錄申報欄位（車位另計時已扣除車位）。</li>
       <li>排除價格不反映一般行情的交易：親友或特殊關係、僅車位、政府標售或協議價購、土地建物分件登記、含增建或未登記建物、頂樓加蓋、瑕疵物件等（依備註欄判斷）。</li>
@@ -265,13 +290,15 @@ function renderPrice() {
   const chg = (a, b) => a && b ? (a / b - 1) * 100 : null;
   const c5 = chg(last?.[3], back?.[3]), pc5 = chg(pLast?.[2], pBack?.[2]);
   const prev = full.find(r => +r[0].slice(0, 4) === y - 1), vol = chg(last?.[1], prev?.[1]);
+  const ki = d => `<span class="ki" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24">${d}</svg></span>`;
+  const trend = c5 == null ? "" : Math.round(c5) > 0 ? "k-up" : Math.round(c5) < 0 ? "k-down" : "";
   $("kpis").innerHTML = last ? `
-    <div class="kpi"><div class="l">${y} 年中位數</div><div class="v">${wan(last[3])}<span style="font-size:13px;font-weight:400"> / 坪</span></div>
-      <div class="l">${last[1].toLocaleString()} 筆${pLast ? ` · ${esc(pname)} ${wan(pLast[2])}` : ""}</div></div>
-    <div class="kpi"><div class="l">${back ? `${y - 5}→${y} 年` : "近 5 年"}</div><div class="v">${deltaHtml(c5)}</div>
-      <div class="l">${pc5 != null ? `${esc(pname)} ${deltaHtml(pc5, false)}` : back ? "" : "資料不足 5 年"}</div></div>
-    <div class="kpi"><div class="l">${y} 年成交筆數</div><div class="v">${last[1].toLocaleString()}</div>
-      <div class="l">${prev ? `比 ${y - 1} 年 ${deltaHtml(vol)}` : ""}</div></div>` : "";
+    <div class="kpi">${ki('<path d="M3 21h18M5 21V10l7-6 7 6v11"/><path d="M10 21v-5h4v5"/>')}<div><div class="l">${y} 年中位數</div><div class="v">${wan(last[3])}<span style="font-size:13px;font-weight:400"> / 坪</span></div>
+      <div class="l">${last[1].toLocaleString()} 筆${pLast ? ` · ${esc(pname)} ${wan(pLast[2])}` : ""}</div></div></div>
+    <div class="kpi ${trend}">${ki(trend === "k-down" ? '<path d="m22 17-8.5-8.5-5 5L2 7"/><path d="M16 17h6v-6"/>' : '<path d="m22 7-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/>')}<div><div class="l">${back ? `${y - 5}→${y} 年` : "近 5 年"}</div><div class="v">${deltaHtml(c5)}</div>
+      <div class="l">${pc5 != null ? `${esc(pname)} ${deltaHtml(pc5, false)}` : back ? "" : "資料不足 5 年"}</div></div></div>
+    <div class="kpi k-vol">${ki('<rect x="3" y="12" width="4" height="9" rx="1"/><rect x="10" y="7" width="4" height="14" rx="1"/><rect x="17" y="3" width="4" height="18" rx="1"/>')}<div><div class="l">${y} 年成交筆數</div><div class="v">${last[1].toLocaleString()}</div>
+      <div class="l">${prev ? `比 ${y - 1} 年 ${deltaHtml(vol)}` : ""}</div></div></div>` : "";
   $("legend").innerHTML = `<span><i style="background:var(--accent)"></i>${esc(name)}</span>`
     + (prow.length ? `<span><i style="background:var(--parent)"></i>${esc(pname)}</span>` : "")
     + `<span><i style="background:var(--accent);opacity:.2;height:10px"></i>25%–75%</span>`

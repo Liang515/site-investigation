@@ -36,6 +36,27 @@
   tr:last-child td { border-bottom: 0; }
   th { color: var(--muted); font-weight: 600; font-size: var(--fs-cap); background: var(--soft); }
   blockquote { margin: 8px 0 14px; padding: 8px 12px; border-left: 3px solid var(--line); color: var(--muted); font-size: var(--fs-body); background: var(--panel); border-radius: 0 8px 8px 0; }
+  /* ── 視覺層次：頁首介紹卡、區塊圖示標題、免責警示框、表格掃讀 ── */
+  .ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .intro { display: flex; flex-direction: column; gap: 12px; padding: 18px; border-radius: var(--radius); border: 1px solid var(--line);
+    background: linear-gradient(135deg, var(--accent-soft) 0%, color-mix(in srgb, var(--accent-soft) 35%, var(--panel)) 55%, var(--panel) 100%); box-shadow: var(--shadow); }
+  .intro p { margin: 0; }
+  .intro-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+  .intro-tags span { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 99px; background: var(--panel);
+    border: 1px solid var(--line); font-size: var(--fs-cap); font-weight: 600; }
+  .intro-tags .ico { color: var(--accent); width: 14px; height: 14px; }
+  h2 { display: flex; align-items: center; gap: 9px; }
+  .sec-ico { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); flex: none; }
+  .sec-ico.warn { background: var(--mid-soft); color: var(--mid); }
+  .sec-ico.ok { background: var(--hi-soft); color: var(--hi); }
+  .sec-ico.info { background: var(--soft); color: var(--muted); }
+  .box.warn { border-color: color-mix(in srgb, var(--mid) 35%, var(--line)); border-left: 4px solid var(--mid); background: color-mix(in srgb, var(--mid-soft) 55%, var(--panel)); }
+  blockquote { border-left-color: var(--accent); }
+  tbody tr:hover td { background: var(--accent-soft); }
+  td:first-child { font-weight: 600; white-space: nowrap; }
+  td a { text-decoration: none; }
+  td a:hover { text-decoration: underline; }
+  @media (max-width: 640px) { td:first-child { white-space: normal; } }
   code { font-size: .92em; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
 </style>
 <!-- Vercel Web Analytics：瀏覽數與訪客數（不用 cookie；本機開發時這支檔案不存在，無作用） -->
@@ -51,17 +72,20 @@
     </div>
     <a class="nav-pill" href="/stats">區域統計</a>
   </header>
-  <p class="muted" style="margin:0">本站整合政府開放資料與 OpenStreetMap，查詢臺灣地址的建物樓層、構造、年份與災害潛勢。</p>
+  <div class="intro">
+    <p>本站整合政府開放資料與 OpenStreetMap，查詢臺灣地址的建物樓層、構造、年份與災害潛勢。</p>
+    <div class="intro-tags"><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V11M19 21V11M9 21V11M15 21V11M2 11l10-7 10 7z"/></svg>政府資料開放授權</span><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3 3 6v15l6-3 6 3 6-3V3l-6 3-6-3z"/><path d="M9 3v15M15 6v15"/></svg>OpenStreetMap（ODbL）</span><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg>原始碼 MIT 授權</span><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>不保存查詢內容</span></div>
+  </div>
 
-  <h2>免責聲明</h2>
-  <div class="box">
+  <h2><span class="sec-ico warn"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg></span>免責聲明</h2>
+  <div class="box warn">
     <p style="margin:0">本站為個人製作的非官方查詢工具，<strong>結果僅供參考</strong>，不代表任何政府機關的見解，也未經任何機關建議、認可或贊同。
     推估值（同棟、同巷、附近門牌、OSM 等）可能與實際不符，每筆結果都標示資料來源與信心等級；涉及交易、保險、法律等重要決定，請以建物登記謄本、使用執照等官方文件為準。
     查詢結果列出的實價登錄成交紀錄照原始申報資料顯示，未經調整，本站不提供估價；成交價格以內政部實價登錄公告為準。<a href="/stats">區域統計</a>頁的單價中位數與各項比例為本站依公開資料自行計算的統計描述，計算方式列於該頁，與官方統計可能不同。
     本站不保證資料的正確性、完整性與即時性，使用者應自行判斷並承擔使用風險。</p>
   </div>
 
-  <h2>政府開放資料</h2>
+  <h2><span class="sec-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V11M19 21V11M9 21V11M15 21V11M2 11l10-7 10 7z"/></svg></span>政府開放資料</h2>
   <p>下列資料皆依<a href="https://data.gov.tw/license" target="_blank" rel="noopener">政府資料開放授權條款－第1版</a>取得與利用：</p>
   <blockquote>此資料係依政府資料開放授權條款（Open Government Data License）進行公眾釋出，使用者於遵守本條款各項規定之前提下，得利用之。政府資料開放授權條款：https://data.gov.tw/license</blockquote>
   <div class="table-wrap">
@@ -105,17 +129,17 @@
   </div>
   <p class="muted">本站對上述資料做了正規化、比對與推估（例如以同棟、同巷、附近 100 公尺內門牌推估樓層），結果與原始資料可能不同；原始資料以各機關公告為準。</p>
 
-  <h2>OpenStreetMap</h2>
+  <h2><span class="sec-ico ok"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3 3 6v15l6-3 6 3 6-3V3l-6 3-6-3z"/><path d="M9 3v15M15 6v15"/></svg></span>OpenStreetMap</h2>
   <p>建物外框、部分建物樓層與高度，以及「同棟（OSM 外框）」推估使用 <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap 貢獻者</a>的資料，
   依 <a href="https://opendatacommons.org/licenses/odbl/" target="_blank" rel="noopener">Open Database License（ODbL）</a>授權。</p>
   <p>依 ODbL 第 4.6 條，本站以 OSM 產生衍生資料庫（OSM 建物、門牌與建物的對應、同棟推估）的方法公開於本站的原始碼：
   <a id="repo" href="https://github.com/Liang515/site-investigation" target="_blank" rel="noopener">github.com/Liang515/site-investigation</a>
   （<code>sitefloor/osm.py</code>）。OSM 原始資料取自 <a href="https://download.geofabrik.de/asia/taiwan.html" target="_blank" rel="noopener">Geofabrik</a>。</p>
 
-  <h2>本站原始碼</h2>
+  <h2><span class="sec-ico info"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span>本站原始碼</h2>
   <p>原始碼以 MIT 授權公開於 <a href="https://github.com/Liang515/site-investigation" target="_blank" rel="noopener">GitHub</a>。上述資料的授權不受本站程式碼授權影響。</p>
 
-  <h2>個人資料</h2>
+  <h2><span class="sec-ico info"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>個人資料</h2>
   <p>本站提供建物層級的資訊（樓層、構造、年份），以及內政部已公開的實價登錄買賣紀錄（成交日期、樓層、價格、備註）；不顯示租賃紀錄，不與任何人的身分資料串接，也不保存使用執照上的起造人、設計人等姓名。本站不另外保存查詢內容，只統計每棟建物被查詢的次數（不含 IP、查詢文字與時間），用來決定優先查證哪些建物的資料；另統計每天各功能的使用次數（例：查詢幾次、各縣市幾次、查詢方式、結果的信心等級、定位按鈕、區域統計頁與價格走勢圖用了幾次），只有日期與次數，不含地址、IP 或個人的操作順序，用來改善網站；另以 Vercel Web Analytics 統計網站瀏覽數與訪客數（不使用 cookie，只看得到頁面網址、來源網站、國家與裝置類型等彙總數字，看不到查詢的地址）；上傳的整批查詢檔案只在記憶體中處理、不存檔。使用地圖右上角的定位按鈕時，所在位置只在瀏覽器裡用來移動地圖，不會送到本站伺服器（之後載入該區建物時，伺服器只會收到地圖畫面的範圍，和平常移動地圖相同）。主機的存取紀錄（含請求網址，可能包含查詢的地址）會因維運需要短期保留。使用「回報問題」時，填寫的地址、問題類型、樓層或說明、依據與聯絡方式（選填）會存放在本站維護者的 GitHub 私人儲存庫，並透過推播服務 ntfy.sh 通知維護者，只用於查證後更新資料，不會公開。</p>
 </main>
 <script>
