@@ -198,6 +198,76 @@
   .card .again.bottom-again { margin-top: 14px; width: 100%; }
   .hint { font-size: var(--fs-cap); color: var(--muted); line-height: 1.6; }
 
+  /* ── 視覺層次：圖示、首頁歡迎區、樓層主視覺、重點小卡、災害燈號格 ── */
+  .ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  @media (min-width: 761px) {
+    aside > header { margin: -20px -20px 0; padding: 20px 20px 16px; border-bottom: 1px solid var(--line);
+      background: linear-gradient(135deg, var(--accent-soft) 0%, color-mix(in srgb, var(--accent-soft) 35%, var(--panel)) 55%, var(--panel) 100%); }
+    aside > header .nav-pill { background: var(--panel); }
+  }
+  :where(aside) #qBtn { display: inline-flex; align-items: center; gap: 5px; box-shadow: 0 1px 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+
+  #welcome { margin-top: 18px; display: flex; flex-direction: column; gap: 10px; }
+  #result:not(:empty) ~ #welcome, #pickBox:not([hidden]) ~ #welcome, #batchBox:not([hidden]) ~ #welcome { display: none; }
+  .wl-title { font-size: var(--fs-title); font-weight: 700; letter-spacing: -.01em; }
+  .wl-title small { display: block; font-size: var(--fs-cap); font-weight: 400; color: var(--muted); margin-top: 2px; }
+  .feat { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .feat > div { display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--panel); box-shadow: var(--shadow); }
+  .feat b { font-size: 13.5px; }
+  .feat span { font-size: var(--fs-cap); color: var(--muted); line-height: 1.5; }
+  .feat .fi, .fact .fi, .sec-ico { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); flex: none; }
+  .feat > div:nth-child(2) .fi { background: var(--hi-soft); color: var(--hi); }
+  .feat > div:nth-child(3) .fi { background: var(--lo-soft); color: var(--lo); }
+  .feat > div:nth-child(4) .fi { background: var(--mid-soft); color: var(--mid); }
+  .wl-cover { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--radius); background: var(--soft); font-size: var(--fs-cap); color: var(--muted); line-height: 1.5; }
+  .wl-cover .ico { color: var(--accent); }
+
+  /* 樓層主視覺：色塊沿用地圖圖例的樓層色，搭配建物圖示 */
+  .floor-hero { display: flex; align-items: center; gap: 12px; }
+  .floor-tile { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 14px; background: var(--fc); color: var(--fic);
+    flex: none; box-shadow: inset 0 -3px 0 rgba(0,0,0,.12), 0 2px 6px color-mix(in srgb, var(--fc) 45%, transparent); }
+  .floor-tile .ico { width: 28px; height: 28px; stroke-width: 1.7; }
+  .big.unknown { font-size: 22px; color: var(--muted); }
+
+  .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .fact { display: flex; gap: 9px; align-items: flex-start; padding: 10px; border-radius: 9px; background: var(--soft); border: 1px solid var(--line); min-width: 0; }
+  .fact .fi { width: 28px; height: 28px; background: var(--panel); }
+  .fact .ico { width: 15px; height: 15px; }
+  .fact > div { min-width: 0; }
+  .fact .fl { display: block; font-size: 11.5px; color: var(--muted); line-height: 1.3; }
+  .fact .fv { display: block; font-size: 14px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  .fact .fs { display: block; font-size: 11.5px; color: var(--muted); line-height: 1.35; margin-top: 1px; }
+
+  /* 區塊標題：圖示方塊＋標題 */
+  .risk h3 { display: flex; align-items: center; gap: 8px; }
+  .sec-ico { width: 28px; height: 28px; }
+  .sec-ico.safe { background: var(--lo-soft); color: var(--lo); }
+  .sec-ico.money { background: var(--mid-soft); color: var(--mid); }
+  .risk h4 { display: flex; align-items: center; gap: 6px; }
+  .risk h4 .ico { width: 14px; height: 14px; }
+
+  /* 災害燈號格：顏色＋符號＋文字，命中的排前面 */
+  .hz-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+  .hz-cell { display: flex; flex-direction: column; gap: 3px; padding: 8px 9px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); min-width: 0; }
+  .hz-cell .hn { display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); font-weight: 600; }
+  .hz-cell .hn .ico { width: 13px; height: 13px; }
+  .hz-cell .hv { font-size: 12.5px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+  .hz-cell.lv-danger { background: var(--lo-soft); border-color: color-mix(in srgb, var(--lo) 35%, transparent); }
+  .hz-cell.lv-danger .hv, .hz-cell.lv-danger .hn { color: var(--lo); }
+  .hz-cell.lv-warn { background: var(--mid-soft); border-color: color-mix(in srgb, var(--mid) 35%, transparent); }
+  .hz-cell.lv-warn .hv, .hz-cell.lv-warn .hn { color: var(--mid); }
+  .hz-cell.lv-ok .hv { color: var(--hi); font-weight: 600; }
+  .hz-cell.lv-na .hv { color: var(--muted); font-weight: 500; }
+
+  /* 消防資源三格小統計 */
+  .stat3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+  .stat3 > div { padding: 8px 9px; border-radius: 9px; background: var(--soft); border: 1px solid var(--line); min-width: 0; }
+  .stat3 .sv { display: block; font-size: 15px; font-weight: 700; line-height: 1.3; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .stat3 .sv small { font-size: 11.5px; font-weight: 500; color: var(--muted); margin-left: 2px; }
+  .stat3 .sl { display: block; font-size: 11.5px; color: var(--muted); line-height: 1.35; overflow-wrap: anywhere; }
+  .risk-notes { margin-top: 12px; }
+  .risk-notes .note { margin-top: 8px; }
+
   /* ── 地圖區與浮動控制項（圖層 Popover、2D/3D、縮放提示、樓層圖例、Hover 預覽） ── */
   #mapWrap { position: relative; height: 100%; min-height: 0; background: var(--bg); }
   #map { height: 100%; width: 100%; position: relative; background: var(--bg); }
@@ -291,7 +361,7 @@
     #result { order: 4; padding: 0 16px; margin-top: 12px !important; }
     #result:empty { display: none; }
     .tabs { order: 5; margin: 16px 16px 12px; }
-    #typeBox, #pickBox, #batchBox { order: 6; padding: 0 16px; }
+    #typeBox, #pickBox, #batchBox, #welcome { order: 6; padding: 0 16px; }
     .meta-sec { order: 7; margin: 20px 16px 16px; }
     .crumbs button { padding: 6px 12px; }
     .desk-only { display: none; }
@@ -339,10 +409,10 @@
           <form id="f" autocomplete="off">
             <label for="q" class="visually-hidden">地址、建案或地標</label>
             <span class="qwrap">
-              <input id="q" type="text" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="sugg" placeholder="地址、建案或地標，例：市政路390號">
+              <input id="q" type="text" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="sugg" placeholder="輸入地址、建案或地標">
               <button type="button" id="qClear" aria-label="清除輸入" title="清除" hidden>×</button>
             </span>
-            <button type="submit" id="qBtn">查詢</button>
+            <button type="submit" id="qBtn"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>查詢</button>
             <div id="sugg" role="listbox" aria-label="建議門牌" hidden></div>
           </form>
         </search>
@@ -373,6 +443,7 @@
 
       <div id="srStatus" class="visually-hidden" aria-live="polite"></div>
       <div id="result" style="margin-top:12px"></div>
+      <div id="welcome"></div>
     </section>
 
     <section class="meta-sec">
@@ -808,6 +879,52 @@ map.on("load", () => document.querySelectorAll(".maplibregl-ctrl-attrib.maplibre
 
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const v = x => x == null || x === "" ? "—" : esc(x);
+
+// ── 內嵌 SVG 圖示（線條風格；不引入外部圖示庫，CSP 不用放行） ──
+const ICONS = {
+  building: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4M8 6h.01M12 6h.01M16 6h.01M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01"/>',
+  layers: '<path d="m12 2 9 5-9 5-9-5 9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/>',
+  calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  home: '<path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/>',
+  map: '<path d="M9 3 3 6v15l6-3 6 3 6-3V3l-6 3-6-3z"/><path d="M9 3v15M15 6v15"/>',
+  database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/><path d="M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/>',
+  stairs: '<path d="M3 21h5v-5h5v-5h5V6h3"/>',
+  droplet: '<path d="M12 2.7 6.3 8.4a8 8 0 1 0 11.4 0z"/>',
+  rain: '<path d="M20 16.6A5 5 0 0 0 18 7h-1.3A8 8 0 1 0 4 15.3"/><path d="M8 19v2M8 13v2M16 19v2M16 13v2M12 21v2M12 15v2"/>',
+  waves: '<path d="M2 7c2 0 2-2 4-2s2 2 4 2 2-2 4-2 2 2 4 2 2-2 4-2M2 13c2 0 2-2 4-2s2 2 4 2 2-2 4-2 2 2 4 2 2-2 4-2M2 19c2 0 2-2 4-2s2 2 4 2 2-2 4-2 2 2 4 2 2-2 4-2"/>',
+  zap: '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>',
+  mountain: '<path d="m8 3 4 8 5-5 5 15H2L8 3z"/>',
+  alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.4-.5-2-1-3-1.1-2.1-.2-4 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.2.4-2.3 1-3.3.4 1.5 1.5 2.8 2.5 2.8z"/>',
+  factory: '<path d="M2 20V8l6 4V8l6 4V4h8v16z"/><path d="M2 20h20"/>',
+  blocks: '<rect x="3" y="8" width="7" height="13" rx="1"/><rect x="14" y="4" width="7" height="17" rx="1"/>',
+  chart: '<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-6"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  minus: '<path d="M5 12h14"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
+};
+const ico = name => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
+
+// ── 首頁歡迎區（還沒查詢時顯示；有結果或切到其他分頁時由 CSS 隱藏） ──
+document.getElementById("welcome").innerHTML = `
+  <div class="wl-title">一個地址，看懂一棟建物<small>輸入門牌，或直接點地圖上的 3D 建物</small></div>
+  <div class="feat">
+    <div><span class="fi">${ico("building")}</span><b>樓層</b><span>地上、地下層數與資料信心</span></div>
+    <div><span class="fi">${ico("layers")}</span><b>構造與屋齡</b><span>RC、鋼骨等構造，完工年份與用途</span></div>
+    <div><span class="fi">${ico("shield")}</span><b>災害與消防</b><span>淹水、液化、斷層與消防資源</span></div>
+    <div><span class="fi">${ico("chart")}</span><b>實價行情</b><span>同門牌成交紀錄與區域單價走勢</span></div>
+  </div>
+  <div class="wl-cover">${ico("refresh")}<span>整合政府開放資料與 OpenStreetMap，每週自動更新</span></div>`;
+
+// 樓層主視覺色塊：跟地圖圖例同一組顏色；淺色塊用深色圖示
+function floorTone(n) {
+  const f = Number(n);
+  if (!Number.isFinite(f) || f < 1) return { bg: darkMQ.matches ? "#64748b" : "#cbd5e1", fg: darkMQ.matches ? "#f1f5f9" : "#334155" };
+  let bg = RAMP[0][1];
+  for (const [min, c] of RAMP) if (f >= min) bg = c;
+  return { bg, fg: f < 6 ? "#1e3a5f" : "#ffffff" };
+}
 const srStatus = document.getElementById("srStatus");
 let lastSr = "";
 function announce(text) {
@@ -1018,11 +1135,12 @@ function renderCard(r, opts = {}) {
   const showRisk = isBldg || (r.normalized && r.confidence !== "待確認");
   const shareUrl = location.href;
   const curYear = new Date().getFullYear();
-  const age = r.year
-    ? (r.year > curYear
-      ? `尚未完工（${esc(r.year_kind || "預計")} ${esc(r.year)}）`
-      : `${curYear - r.year} 年（${esc(r.year_kind || "年份")} ${esc(r.year)}）`)
-    : "—";
+  const ageV = r.year ? (r.year > curYear ? "尚未完工" : `${curYear - r.year} 年`) : "—";
+  const ageS = r.year ? `${esc(r.year_kind || (r.year > curYear ? "預計" : "年份"))} ${esc(r.year)}` : "";
+  const fact = (icon, label, val, sub = "") =>
+    `<div class="fact"><span class="fi">${ico(icon)}</span><div><span class="fl">${label}</span><span class="fv">${val}</span>${sub ? `<span class="fs">${sub}</span>` : ""}</div></div>`;
+  const tone = floorTone(r.floors_above);
+  const hasFloors = r.floors_above != null && r.floors_above !== "";
   const bldgName = r.name || bldg?.name || "";
 
   let addrHtml = "";
@@ -1038,7 +1156,7 @@ function renderCard(r, opts = {}) {
       : "";
     addrHtml = addrBarHtml(full, "", full, r.lat, r.lon);
     if (r.unit_floor != null && r.unit_floor !== "") {
-      unitRow = `<dt>所在樓層</dt><dd>${esc(r.unit_floor)}</dd>`;
+      unitRow = esc(r.unit_floor);
     }
   }
 
@@ -1050,11 +1168,14 @@ function renderCard(r, opts = {}) {
   return `<div class="card">
     ${bldgName ? `<div class="bldg-head"><div class="bldg-name">${esc(bldgName)}</div></div>` : ""}
     <div class="card-top">
-      <div>
-        <div class="big">${v(r.floors_above)}<small>層（地上）</small></div>
+      <div class="floor-hero">
+        <span class="floor-tile" style="--fc:${tone.bg};--fic:${tone.fg}">${ico("building")}</span>
+        <div>
+        ${hasFloors ? `<div class="big">${esc(r.floors_above)}<small>層（地上）</small></div>` : `<div class="big unknown">樓層未知</div>`}
         <div class="subline">
           ${belowTxt ? `<span>${belowTxt}</span>` : ""}
           ${confBadge(r.confidence)}
+        </div>
         </div>
       </div>
       <div class="card-actions">
@@ -1073,14 +1194,17 @@ function renderCard(r, opts = {}) {
     ${addrHtml}
     ${r.note && !isBldg ? `<div class="note">${esc(r.note)}</div>` : ""}
     ${noCoord}
+    <div class="facts">
+      ${fact("layers", "構造", v(r.structure))}
+      ${fact("calendar", "屋齡", ageV, ageS)}
+      ${fact("home", "建物型態", v(r.btype))}
+      ${unitRow ? fact("stairs", "所在樓層", unitRow) : showRisk ? fact("map", "使用分區", v(r.zoning)) : fact("database", "資料來源", v(r.source), r.level ? esc(r.level) : "")}
+    </div>
+    ${r.year_kind === "建照年" ? `<div class="note">屋齡依建照年：臺北市建照套繪圖只收民國 90 年後的建照；舊建物改建、增建也會領新建照，不一定是興建年。</div>` : ""}
     <dl>
-      ${unitRow}
-      <dt>構造</dt><dd>${v(r.structure)}</dd>
-      <dt>建物型態</dt><dd>${v(r.btype)}</dd>
-      <dt>屋齡</dt><dd>${age}${r.year_kind === "建照年" ? `<br><small class="rx">臺北市建照套繪圖只收民國 90 年後的建照；舊建物改建、增建也會領新建照，不一定是興建年</small>` : ""}</dd>
       ${showRisk ? `<dt>主要用途</dt><dd>${v(r.usage)}${r.usage_source ? ` <small class="rx">（${esc(r.usage_source)}）</small>` : ""}${r.usage_floors ? `<div class="ufl">${r.usage_floors.split("；").map(x => `<div>${esc(x)}</div>`).join("")}</div>` : ""}</dd>
-      <dt>使用分區</dt><dd>${v(r.zoning)}</dd>` : ""}
-      <dt>資料來源</dt><dd>${v(r.source)}${r.level ? ` <small class="rx">（${esc(r.level)}）</small>` : ""}</dd>
+      ${unitRow ? `<dt>使用分區</dt><dd>${v(r.zoning)}</dd>` : ""}` : ""}
+      ${showRisk || unitRow ? `<dt>資料來源</dt><dd>${v(r.source)}${r.level ? ` <small class="rx">（${esc(r.level)}）</small>` : ""}</dd>` : ""}
       ${r.t_n != null ? `<dt>實價筆數</dt><dd>${v(r.t_n)}</dd>` : ""}
       ${bldg && bldg.n_units ? `<dt>同棟門牌</dt><dd>${esc(bldg.n_units)} 個</dd>` : ""}
     </dl>
@@ -1297,11 +1421,6 @@ function hz(x) {
   return `<span class="rz">${esc(x)}</span>`;
 }
 const dist = m => m >= 1000 ? `${(m / 1000).toFixed(1)} 公里` : `${m} 公尺`;
-function hydrant(r) {
-  if (r.lon == null) return hz(null);
-  if (r.hydrants_100m == null) return hz(NO_MAP);
-  return r.hydrant_m != null ? `直線 ${dist(r.hydrant_m)}` : "2 公里內沒有";
-}
 function neighbor(r) {
   if (r.lon == null) return hz(null);
   if (r.neighbors_10m == null) return `<span class="rx">—（沒有建物外框）</span>`;
@@ -1312,31 +1431,63 @@ function code(x) {
   if (x == null) return `<span class="rx">—（樓層未知）</span>`;
   return x.startsWith("應設") ? `<span class="rc">${esc(x)}</span>` : `<span class="rn">${esc(x)}</span>`;
 }
-function riskHtml(r) {
+// 災害燈號：danger／warn 依頂部膠囊同一套規則，ok＝未在範圍內，na＝沒有圖資或座標
+function hzLevel(key, x) {
+  if (x == null || x === NO_MAP) return "na";
+  if (x === NOT_IN_ZONE) return "ok";
+  if (key === "flood500") return x === "0.3-0.5" ? "warn" : "danger";
+  if (key === "flood650") return "warn";
+  if (key === "liquefaction") return x.includes("高") ? "danger" : "warn";
+  return "danger";
+}
+const HZ_SIGN = { danger: "!", warn: "!", ok: "✓", na: "—" };
+function hzCells(r) {
   const flood = d => d && d !== NOT_IN_ZONE && d !== NO_MAP ? `${d} 公尺` : d;
-  return `<div class="risk" id="risk-detail"><h3>安全防護與災害潛勢</h3>
+  const items = [
+    ["flood500", "淹水 500mm", "droplet", flood(r.flood500)],
+    ["flood650", "淹水 650mm", "rain", flood(r.flood650)],
+    ["liquefaction", "土壤液化", "waves", r.liquefaction],
+    ["fault", "活動斷層", "zap", r.fault],
+    ["landslide", "山崩地滑", "mountain", r.landslide],
+    ["debris", "土石流", "alert", r.debris],
+  ].map(([key, name, icon, x]) => ({ name, icon, x, lv: hzLevel(key, key.startsWith("flood") ? r[key] : x) }));
+  const rank = { danger: 0, warn: 1, ok: 2, na: 3 };
+  items.sort((a, b) => rank[a.lv] - rank[b.lv]);
+  return `<div class="hz-grid">${items.map(({ name, icon, x, lv }) => {
+    const text = x == null ? "沒有座標" : x === NOT_IN_ZONE ? "未在範圍內" : esc(x);
+    return `<div class="hz-cell lv-${lv}"><span class="hn">${ico(icon)}${name}</span><span class="hv"><span aria-hidden="true">${HZ_SIGN[lv]}</span> ${text}</span></div>`;
+  }).join("")}</div>`;
+}
+function riskHtml(r) {
+  const na = r.lon == null ? "沒有座標" : "此區無圖資";
+  const station = r.fire_station
+    ? `<span class="sv">${dist(r.fire_station_m)}</span><span class="sl">最近消防分隊（直線）・${esc(r.fire_station.replace(/^.*?消防局/, ""))}</span>`
+    : `<span class="sv">—</span><span class="sl">最近消防分隊（${na}）</span>`;
+  const hyd = r.lon == null || r.hydrants_100m == null
+    ? `<span class="sv">—</span><span class="sl">最近消防栓（${na}）</span>`
+    : `<span class="sv">${r.hydrant_m != null ? dist(r.hydrant_m) : "2 公里內無"}</span><span class="sl">最近消防栓（直線）</span>`;
+  const h100 = r.hydrants_100m != null
+    ? `<span class="sv">${esc(r.hydrants_100m)}<small>支</small></span><span class="sl">100m 內消防栓</span>`
+    : `<span class="sv">—</span><span class="sl">100m 內消防栓</span>`;
+  return `<div class="risk" id="risk-detail"><h3><span class="sec-ico safe">${ico("shield")}</span>安全防護與災害潛勢</h3>
     ${r.risk_note ? `<div class="note">${esc(r.risk_note)}</div>` : ""}
-    <h4>安全防護</h4><dl>
-      <dt>最近消防分隊</dt><dd>${r.fire_station ? `${esc(r.fire_station.replace(/^.*?消防局/, ""))}（直線 ${dist(r.fire_station_m)}）` : hz(r.lon == null ? null : NO_MAP)}</dd>
-      <dt>最近消防栓</dt><dd>${hydrant(r)}</dd>
-      <dt>100m 內消防栓</dt><dd>${r.hydrants_100m != null ? `${esc(r.hydrants_100m)} 支` : hz(r.lon == null ? null : NO_MAP)}</dd>
+    <h4>${ico("alert")}災害潛勢</h4>
+    ${hzCells(r)}
+    <h4>${ico("flame")}消防資源</h4>
+    <div class="stat3"><div>${station}</div><div>${hyd}</div><div>${h100}</div></div>
+    <dl>
       <dt>自動撒水（法定）</dt><dd>${code(r.code_sprinkler)}</dd>
       <dt>緊急電源（法定）</dt><dd>${code(r.code_power)}</dd></dl>
-    <h4>工廠與構造</h4><dl>
+    <h4>${ico("factory")}工廠與構造</h4><dl>
       <dt>登記工廠</dt><dd>${r.factory_n ? `${esc(r.factory_n)} 家${r.factory_ind ? `（${esc(r.factory_ind)}）` : ""}` : `<span class="rx">—（門牌沒有生產中的登記工廠）</span>`}</dd>
       ${r.factory_hazard ? `<dt>製程危害</dt><dd>${r.factory_hazard === "低" ? `<span class="rn">低</span>` : `<span class="rz">${esc(r.factory_hazard)}</span>`}${r.factory_flags ? `（${esc(r.factory_flags)}）` : ""}<span class="rx">（依產業類別的參考分級）</span></dd>` : ""}
       ${r.shed_flag ? `<dt>鐵皮庫板</dt><dd><span class="rz">${esc(r.shed_flag)}</span></dd>` : ""}</dl>
-    <h4>鄰棟</h4><dl>
+    <h4>${ico("blocks")}鄰棟</h4><dl>
       <dt>最近鄰棟</dt><dd>${neighbor(r)}</dd>
       <dt>10m 內鄰棟</dt><dd>${r.neighbors_10m != null ? `${esc(r.neighbors_10m)} 棟` : `<span class="rx">—</span>`}</dd></dl>
-    <h4>災害潛勢</h4><dl>
-      <dt>淹水 500mm</dt><dd>${hz(flood(r.flood500))}</dd>
-      <dt>淹水 650mm</dt><dd>${hz(flood(r.flood650))}</dd>
-      <dt>土壤液化</dt><dd>${hz(r.liquefaction)}</dd>
-      <dt>活動斷層</dt><dd>${hz(r.fault)}</dd>
-      <dt>山崩地滑</dt><dd>${hz(r.landslide)}</dd>
-      <dt>土石流</dt><dd>${hz(r.debris)}</dd></dl>
+    <details class="risk-notes fold-card"><summary>資料說明與限制</summary>
     <div class="note">消防分隊、消防栓、鄰棟為直線距離，不是道路距離。法定消防設備只依地上樓層推定（各類場所消防安全設備設置標準第 17 條、建築技術規則），不代表實際有裝或堪用；老建物適用興建當時的法規，10 層以下要看用途與面積，請以消防安全設備檢修申報或現勘為準。設自動撒水即須有加壓送水裝置（消防幫浦等）。登記工廠為經濟部登記工廠名錄中生產中的工廠；製程危害依產業類別歸成高／中／低，是參考分級，不是保險費率或法規分類，實際要看製程、原料與存量。鐵皮庫板依構造、樓層與工廠／倉庫用途判斷，公開資料看不出是否使用可燃夾芯板。鄰棟依 OpenStreetMap 建物外框計算，鄉村地區外框常有缺漏，距離可能偏大；OSM 有時把同一棟大樓畫成幾塊相連的外框，會被當成「貼鄰」（臺北市已用 5 層以上的建照套繪圖合併，其他縣市抽樣約一成多是這種情況）。淹水為 24 小時累積雨量 500／650mm 情境的模擬淹水深度；活動斷層、山崩地滑為地質敏感區；土石流為潛勢溪流影響範圍。潛勢圖僅供防災參考，不代表實際會發生，也不適用於土地使用管制（水利署、地調所、農業部資料，<a href="/about">來源</a>）。土壤液化為地調所全國圖資（澎湖、金門、連江沒有）。</div>
+    </details>
   </div>`;
 }
 
@@ -1361,7 +1512,7 @@ function tradesHtml(r) {
     ? `<div class="note">這個門牌沒有自己的成交紀錄，以下是主號 ${esc(r.trades_base)} 的紀錄。</div>` : "";
   const statsUrl = r.county ? `/stats?county=${encodeURIComponent(r.county)}${r.town ? `&town=${encodeURIComponent(r.town)}` : ""}` : "";
   const statsBtn = statsUrl ? `<a class="pill-link trades-stats-link" href="${statsUrl}">${esc(r.town || r.county)}行情 ›</a>` : "";
-  return `<div class="risk"><div class="sec-head"><h3>實價登錄成交紀錄</h3>${statsBtn}</div>${main}
+  return `<div class="risk"><div class="sec-head"><h3><span class="sec-ico money">${ico("chart")}</span>實價登錄成交紀錄</h3>${statsBtn}</div>${main}
     <div class="tchart" hidden><div class="tsum"></div><div class="tplot"></div><div class="note tcap"></div></div>
     <div class="tbl-wrap"><table class="trades">${head}<tbody>${tradeRows(r.trades.slice(0, TRADES_SHOWN), showBase)}</tbody></table></div>
     ${rest.length ? `<details class="more-trades fold-card"><summary>展開其餘 ${rest.length} 筆${r.trades.length >= 300 ? "（最多列 300 筆）" : ""}</summary>
