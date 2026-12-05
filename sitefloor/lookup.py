@@ -721,6 +721,47 @@ def _mode(vals: list):
     return min(k for k, c in counts.items() if c == top)
 
 
+def building_attrs(con: duckdb.DuckDBPyConnection, doors) -> dict:
+    """一棟建物的構造、建物型態、年份、地下樓層，從棟內門牌（doors：county, town, base）的實價登錄與使照取。
+    和查地址同一套優先序：實價登錄（棟內各筆成交取眾數）> 使用執照（取最新一張）。沒有的欄位不回傳。"""
+    rows = _door_rows(doors)
+    if not rows:
+        return {}
+    args = [[r[0] for r in rows], [r[1] or "" for r in rows], [r[2] for r in rows]]
+    keys = ("WITH k AS (SELECT DISTINCT unnest(?::VARCHAR[]) AS county, unnest(?::VARCHAR[]) AS town, "
+            "unnest(?::VARCHAR[]) AS base)")
+    out: dict = {}
+    try:
+        t = con.execute(f"""{keys}
+            SELECT mode(t.structure), mode(t.btype), mode(t.built_year) FROM k
+            JOIN trades t ON t.county = k.county AND t.base = k.base
+             AND (k.town = '' OR t.town IS NULL OR t.town = k.town)""", args).fetchone()
+    except duckdb.CatalogException:
+        t = None
+    if t:
+        for key, v in zip(("structure", "btype", "year"), t):
+            if _clean_val(v) is not None:
+                out[key] = _clean_val(v)
+        if "year" in out:
+            out["year_kind"] = "建築完成年"
+    try:
+        p = con.execute(f"""{keys}
+            SELECT p.structure, p.year, p.floors_below FROM k
+            JOIN permits p ON p.county = k.county AND p.town = k.town AND p.base = k.base
+            ORDER BY p.year DESC NULLS LAST LIMIT 1""", args).fetchone()
+    except duckdb.CatalogException:
+        p = None
+    if p:
+        structure, year, below = (_clean_val(x) for x in p)
+        if structure is not None:
+            out.setdefault("structure", structure)
+        if year is not None and "year" not in out:
+            out.update(year=year, year_kind="竣工年（使照）")
+        if below is not None:
+            out["floors_below"] = below
+    return out
+
+
 def building_risk(con: duckdb.DuckDBPyConnection, doors) -> dict:
     """一棟建物的建物風險資訊（doors：棟內門牌 county, town, base, lon）。沒有門牌就回空 dict。純 Python 免載入 pandas。"""
     rows = _door_rows(doors)

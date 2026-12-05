@@ -248,3 +248,35 @@ def test_osm_building_prefers_osm_meta(monkeypatch):
         assert got["floors_above"] == 12 and got["name"] == "測試大樓" and got["n_units"] == 1
     finally:
         server._has_table.cache_clear()
+
+
+def test_osm_building_attrs_from_door_trades(monkeypatch):
+    """點 OSM 建物：構造、型態、年份要從棟內門牌的實價登錄補上（和查地址一致），沒實價的欄位改用使照。
+    例：陶朱隱園點建物時構造、屋齡顯示「—」，查地址卻有。"""
+    con = duckdb.connect()
+    con.execute("""CREATE TABLE osm_meta (uid VARCHAR, name VARCHAR, building VARCHAR, levels INT, trade_floors INT,
+                   height DOUBLE, minlon DOUBLE, maxlon DOUBLE, minlat DOUBLE, maxlat DOUBLE,
+                   curated_floors INT, permit_floors INT)""")
+    con.execute("CREATE TABLE door_osm (osm_uid VARCHAR, county VARCHAR, town VARCHAR, base VARCHAR)")
+    con.execute("CREATE TABLE addresses (county VARCHAR, town VARCHAR, base VARCHAR, lon DOUBLE, lat DOUBLE, bldg_uid VARCHAR)")
+    con.execute("""CREATE TABLE trades (county VARCHAR, town VARCHAR, base VARCHAR, structure VARCHAR, btype VARCHAR,
+                   built_year SMALLINT, kind VARCHAR)""")
+    con.execute("""CREATE TABLE permits (county VARCHAR, town VARCHAR, base VARCHAR, floors_below SMALLINT,
+                   structure VARCHAR, year SMALLINT, usage VARCHAR, usage_floors VARCHAR, zoning VARCHAR,
+                   small BOOLEAN)""")
+    con.execute("INSERT INTO osm_meta VALUES ('osm:1', '陶朱隱園', 'yes', NULL, 21, NULL, 121.5, 121.5, 25, 25, NULL, NULL)")
+    con.execute("""INSERT INTO door_osm VALUES
+        ('osm:1', '臺北市', '信義區', '松高路66號'), ('osm:1', '臺北市', '信義區', '松高路68號')""")
+    con.execute("""INSERT INTO trades VALUES
+        ('臺北市', '信義區', '松高路66號', '鋼骨／鋼構', '住宅大樓(11層含以上有電梯)', 2018, '買賣'),
+        ('臺北市', '信義區', '松高路68號', '鋼骨／鋼構', '住宅大樓(11層含以上有電梯)', 2018, '買賣'),
+        ('臺北市', '信義區', '松高路68號', NULL, '其他', NULL, '買賣')""")
+    con.execute("INSERT INTO permits VALUES ('臺北市', '信義區', '松高路66號', 4, '鋼筋混凝土', 2017, NULL, NULL, NULL, false)")
+    monkeypatch.setattr(server, "_cur", con.cursor)
+    server._has_table.cache_clear()
+    try:
+        got = server._osm_building("osm:1")
+        assert got["structure"] == "鋼骨／鋼構" and got["year"] == 2018 and got["year_kind"] == "建築完成年"
+        assert got["btype"] == "住宅大樓(11層含以上有電梯)" and got["floors_below"] == 4
+    finally:
+        server._has_table.cache_clear()

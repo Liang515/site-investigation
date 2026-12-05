@@ -34,6 +34,7 @@ from sitefloor.db import connect
 from sitefloor.lookup import (
     COLUMNS,
     TP_PERMIT_SOURCE,
+    building_attrs,
     building_risk,
     lookup,
     lookup_many,
@@ -773,8 +774,19 @@ def _building_doors(uid: str, lon, lat, *, uids: list[str] | None = None) -> tup
     return [near], f"這棟建物沒有門牌，建物風險資訊依最近的門牌（{near[1]}{near[2]}）判斷"
 
 
+def _merge_attrs(out: dict, attrs: dict) -> None:
+    """棟內門牌的實價登錄／使照蓋過建物圖的構造、型態、年份、地下樓層（和查地址同優先序）；人工校正的不動。"""
+    if out.get("year") is not None and (out.get("source") == "人工校正" or out.get("year_kind") == "竣工年（人工校正）"):
+        attrs = {k: v for k, v in attrs.items() if k not in ("year", "year_kind")}
+    if out.get("floors_below") is not None and out.get("source") == "人工校正":
+        attrs.pop("floors_below", None)
+    out.update(attrs)
+
+
 def _with_risk(out: dict, *, uids: list[str] | None = None) -> dict:
     doors, note = _building_doors(out["uid"], out.get("lon"), out.get("lat"), uids=uids)
+    if not note:  # 棟內門牌的構造、型態、年份、地下樓層（借用最近門牌時不套，那不是這棟的）
+        _merge_attrs(out, building_attrs(_cur(), doors))
     out.update(building_risk(_cur(), doors))
     out.update(firecode.required(out.get("floors_above")))
     out["shed_flag"] = firecode.shed(out.get("structure"), out.get("floors_above"), out.get("btype"), out.get("usage"),
