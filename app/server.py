@@ -836,7 +836,7 @@ def _with_risk(out: dict, *, uids: list[str] | None = None,
         doors, note = permit_doors, None
         used_permit_door = True
     if not note and not used_permit_door:  # 棟內門牌的構造、型態、年份、地下樓層（借用最近門牌時不套，那不是這棟的）
-        _merge_attrs(out, building_attrs(_cur(), doors), keep_permit=keep_permit)
+        _merge_attrs(out, building_attrs(_cur(), doors, floors=out.get("floors_above")), keep_permit=keep_permit)
     risk_data = building_risk(_cur(), doors)
     if note:
         # 借用附近別棟門牌時，只取位置性的災害與消防防護，不把別棟的用途、分區、鄰棟距、工廠錯套到本棟

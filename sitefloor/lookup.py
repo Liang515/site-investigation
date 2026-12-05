@@ -724,10 +724,11 @@ def _mode(vals: list):
     return min(k for k, c in counts.items() if c == top)
 
 
-def building_attrs(con: duckdb.DuckDBPyConnection, doors) -> dict:
+def building_attrs(con: duckdb.DuckDBPyConnection, doors, floors: int | None = None) -> dict:
     """一棟建物的構造、建物型態、年份、地下樓層，從棟內門牌（doors：county, town, base）的實價登錄與使照取。
     和查地址同一套優先序：實價登錄（棟內各筆成交取眾數，排除無資訊的「其他」）> 使用執照（排除附屬小使照，取最新一張）。
-    之號門牌本身沒有實價／使照時退回主號（與查地址一致）。沒有的欄位不回傳。"""
+    之號門牌本身沒有實價／使照時退回主號（與查地址一致）。沒有的欄位不回傳。
+    floors：本棟地上樓層；有總樓層吻合的成交時只用那些取眾數，避免建物圖混進隔壁矮公寓的門牌、被其成交筆數蓋掉。"""
     rows = _door_rows(doors)
     if not rows:
         return {}
@@ -742,14 +743,16 @@ def building_attrs(con: duckdb.DuckDBPyConnection, doors) -> dict:
     out: dict = {}
     try:
         t = con.execute(f"""{keys},
-            m AS (SELECT k.county, k.town, k.orig, k.pri, t.structure, t.btype, t.built_year
+            m AS (SELECT k.county, k.town, k.orig, k.pri, t.structure, t.btype, t.built_year,
+                         coalesce(t.total_floors = ?::INTEGER, false) AS fit
                   FROM k JOIN trades t ON t.county = k.county AND t.base = k.base
                    AND (k.town = '' OR t.town IS NULL OR t.town = k.town)),
-            best AS (SELECT * FROM m QUALIFY pri = min(pri) OVER (PARTITION BY county, town, orig))
+            best AS (SELECT * FROM m QUALIFY pri = min(pri) OVER (PARTITION BY county, town, orig)),
+            sel AS (SELECT * FROM best WHERE fit OR NOT EXISTS (SELECT 1 FROM best WHERE fit))
             SELECT mode(structure),
                    coalesce(mode(btype) FILTER (WHERE btype IS NOT NULL AND btype <> '其他'), mode(btype)),
                    mode(built_year)
-            FROM best""", args).fetchone()
+            FROM sel""", [*args, floors]).fetchone()
     except duckdb.CatalogException:
         t = None
     if t:
