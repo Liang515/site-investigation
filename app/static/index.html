@@ -24,6 +24,7 @@
   .brand img { width: 28px; height: 28px; border-radius: 7px; flex: none; }
   .top-nav { display: flex; align-items: center; gap: 4px; flex: none; }
   .top-nav .theme-btn span { display: none; }  /* 側欄窄，外觀鈕只留圖示（文字在 tooltip），標題才不會換行 */
+  .top-nav .theme-btn { min-block-size: 0; align-self: stretch; }  /* 不吃側欄 button 的 32px 最小高度，和旁邊的連結鈕同高 */
   .nav-pill { display: inline-flex; align-items: center; gap: 3px; padding: 4px 8px; border-radius: 7px;
     background: var(--soft); border: 1px solid var(--line); color: var(--ink); font-size: var(--fs-cap);
     font-weight: 600; text-decoration: none; line-height: 1.4; transition: border-color .15s, color .15s, background .15s; }
