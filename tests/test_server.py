@@ -83,6 +83,7 @@ def test_vendor_files():
     assert r.media_type == "text/javascript" and "immutable" in r.headers["cache-control"]
     assert server.vendor("maplibre-gl-6.16.0", "maplibre-gl.css").media_type == "text/css"
     assert server.common_css().media_type == "text/css"
+    assert server.theme_js().media_type == "text/javascript"
     for pkg, name in [("maplibre-gl-6.16.0", "LICENSE.txt"), ("..", "server.py"), ("maplibre-gl-6.16.0", "nope.mjs"),
                       ("..", "charts.mjs")]:
         with pytest.raises(HTTPException):
@@ -147,7 +148,7 @@ def test_cdn_cache_covers_static_and_api():
     async def call_next(req):
         return Response("ok")
 
-    for path in ("/", "/stats", "/about", "/common.css", "/charts.js", "/api/dashboard", "/api/pick"):
+    for path in ("/", "/stats", "/about", "/common.css", "/charts.js", "/theme.js", "/api/dashboard", "/api/pick"):
         req = Request({"type": "http", "method": "GET", "path": path, "headers": []})
         resp = asyncio.run(server.cdn_cache(req, call_next))
         assert "max-age=" in resp.headers.get("vercel-cdn-cache-control", ""), path

@@ -11,7 +11,8 @@
 <link rel="icon" type="image/png" href="/favicon.png?v=3" sizes="64x64">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <title>建物查詢平台</title>
-<link rel="stylesheet" href="/common.css?v=1">
+<script src="/theme.js?v=1"></script>
+<link rel="stylesheet" href="/common.css?v=2">
 <link rel="stylesheet" href="/vendor/maplibre-gl-6.16.0/maplibre-gl.css">
 <style>
   html, body { height: 100%; }
@@ -331,14 +332,12 @@
     box-shadow: 0 4px 12px rgba(0,0,0,.25); transform: translate(12px, -50%); }
   #bldgTip small { display: block; opacity: .78; font-size: 11px; }
 
-  @media (prefers-color-scheme: dark) {
-    .maplibregl-ctrl-group { background: var(--panel); border: 1px solid var(--line); }
-    .maplibregl-ctrl-group button + button { border-top-color: var(--line); }
-    .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1) brightness(.9); }
-    .maplibregl-ctrl-attrib { background: var(--float-bg) !important; color: var(--muted); }
-    .maplibregl-ctrl-attrib a { color: var(--accent); }
-    .maplibregl-ctrl-attrib-button { filter: invert(1) brightness(.9); }
-  }
+  [data-theme="dark"] .maplibregl-ctrl-group { background: var(--panel); border: 1px solid var(--line); }
+  [data-theme="dark"] .maplibregl-ctrl-group button + button { border-top-color: var(--line); }
+  [data-theme="dark"] .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1) brightness(.9); }
+  [data-theme="dark"] .maplibregl-ctrl-attrib { background: var(--float-bg) !important; color: var(--muted); }
+  [data-theme="dark"] .maplibregl-ctrl-attrib a { color: var(--accent); }
+  [data-theme="dark"] .maplibregl-ctrl-attrib-button { filter: invert(1) brightness(.9); }
 
   .mob-only { display: none; }
   @media (pointer: coarse) {
@@ -392,6 +391,7 @@
         <nav class="top-nav" aria-label="其他頁面">
           <a id="navStats" class="nav-pill" href="/stats">區域統計</a>
           <a class="nav-pill" href="/about">來源</a>
+          <button type="button" class="nav-pill theme-btn">外觀</button>
         </nav>
       </div>
       <div class="sub">查門牌樓層、構造、年份與災害潛勢・非官方工具，結果僅供參考</div>
@@ -492,13 +492,13 @@ catch (e) { console.error("MapLibre 載入失敗", e); }
 
 const RAMP = [[1, "#dbe7f3"], [3, "#9ec2e6"], [6, "#5b93d1"], [13, "#2f64b5"], [21, "#7c3aed"], [31, "#db2777"]];
 const LABELS = ["1–2", "3–5", "6–12", "13–20", "21–30", "31+"];
-const darkMQ = matchMedia("(prefers-color-scheme: dark)");
+const isDark = () => window.siteTheme?.isDark() ?? matchMedia("(prefers-color-scheme: dark)").matches;
 function renderLegend(dark) {
   document.getElementById("legend").innerHTML =
     RAMP.map((r, i) => `<span style="--c:${r[1]}">${LABELS[i]}</span>`).join("")
     + `<span style="--c:${dark ? "#64748b" : "#cbd5e1"}">未知</span>`;
 }
-renderLegend(darkMQ.matches);
+renderLegend(isDark());
 
 function webglOK() {
   try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); }
@@ -598,7 +598,7 @@ try {
   }
 } catch {}
 
-const initTheme = mapTheme(darkMQ.matches);
+const initTheme = mapTheme(isDark());
 const map = !MAP_OK ? NOOP : new maplibregl.Map({
   container: "map",
   maxPitch: 70,
@@ -633,7 +633,7 @@ const map = !MAP_OK ? NOOP : new maplibregl.Map({
       { id: "bldg-sel", type: "line", source: "bldg", filter: NONE_FILTER,
         paint: { "line-color": "#ff6d00", "line-width": 2.5 } },
       { id: "bldg", type: "fill-extrusion", source: "bldg", paint: {
-          "fill-extrusion-color": bldgColorExpr(darkMQ.matches),
+          "fill-extrusion-color": bldgColorExpr(isDark()),
           "fill-extrusion-height": ["coalesce", ["get", "h"], 3.2],
           "fill-extrusion-base": ["coalesce", ["get", "base"], 0],
           "fill-extrusion-vertical-gradient": true,
@@ -653,7 +653,7 @@ const map = !MAP_OK ? NOOP : new maplibregl.Map({
 });
 function applyBldgColors() {
   if (!MAP_OK || !mapReady) return;
-  map.setPaintProperty("bldg", "fill-extrusion-color", bldgColorExpr(darkMQ.matches));
+  map.setPaintProperty("bldg", "fill-extrusion-color", bldgColorExpr(isDark()));
 }
 function applyMapTheme(dark) {
   renderLegend(dark);
@@ -666,7 +666,7 @@ function applyMapTheme(dark) {
   map.setPaintProperty("bldg-edge", "line-color", t.edge);
   applyBldgColors();
 }
-darkMQ.addEventListener?.("change", e => applyMapTheme(e.matches));
+addEventListener("themechange", e => applyMapTheme(e.detail.dark));
 if (MAP_OK) {
   map.addControl(new maplibregl.NavigationControl());
   const geo = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true, timeout: 10000 },
@@ -920,7 +920,7 @@ document.getElementById("welcome").innerHTML = `
 // 樓層主視覺色塊：跟地圖圖例同一組顏色；淺色塊用深色圖示
 function floorTone(n) {
   const f = Number(n);
-  if (!Number.isFinite(f) || f < 1) return { bg: darkMQ.matches ? "#64748b" : "#cbd5e1", fg: darkMQ.matches ? "#f1f5f9" : "#334155" };
+  if (!Number.isFinite(f) || f < 1) return { bg: isDark() ? "#64748b" : "#cbd5e1", fg: isDark() ? "#f1f5f9" : "#334155" };
   let bg = RAMP[0][1];
   for (const [min, c] of RAMP) if (f >= min) bg = c;
   return { bg, fg: f < 6 ? "#1e3a5f" : "#ffffff" };

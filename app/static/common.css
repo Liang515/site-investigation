@@ -26,7 +26,7 @@
   --tip-bg-light: rgba(15, 23, 42, .94);
   --tip-bg-dark: rgba(2, 6, 23, .96);
 
-  /* 預設（淺色）；下方用 @media 與 @supports(light-dark) 切換 */
+  /* 預設（淺色）；theme.js 設 <html data-theme> 與 color-scheme，下方 [data-theme=dark] 與 @supports(light-dark) 切換 */
   --bg: var(--bg-light);
   --panel: var(--panel-light);
   --ink: var(--ink-light);
@@ -61,32 +61,30 @@
   accent-color: var(--accent);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: var(--bg-dark);
-    --panel: var(--panel-dark);
-    --ink: var(--ink-dark);
-    --muted: var(--muted-dark);
-    --line: var(--line-dark);
-    --soft: var(--soft-dark);
-    --accent: var(--accent-dark);
-    --accent-soft: var(--accent-soft-dark);
-    --accent-ink: var(--accent-ink-dark);
-    --hi: var(--hi-dark);
-    --hi-soft: var(--hi-soft-dark);
-    --mid: var(--mid-dark);
-    --mid-soft: var(--mid-soft-dark);
-    --lo: var(--lo-dark);
-    --lo-soft: var(--lo-soft-dark);
-    --parent: var(--parent-dark);
-    --risk: var(--risk-dark);
-    --up: var(--up-dark);
-    --down: var(--down-dark);
-    --float-bg: var(--float-bg-dark);
-    --tip-bg: var(--tip-bg-dark);
-    --shadow: 0 1px 2px rgba(0, 0, 0, .28), 0 1px 3px rgba(0, 0, 0, .35);
-    --float-shadow: 0 4px 18px rgba(0, 0, 0, .45);
-  }
+:root[data-theme="dark"] {
+  --bg: var(--bg-dark);
+  --panel: var(--panel-dark);
+  --ink: var(--ink-dark);
+  --muted: var(--muted-dark);
+  --line: var(--line-dark);
+  --soft: var(--soft-dark);
+  --accent: var(--accent-dark);
+  --accent-soft: var(--accent-soft-dark);
+  --accent-ink: var(--accent-ink-dark);
+  --hi: var(--hi-dark);
+  --hi-soft: var(--hi-soft-dark);
+  --mid: var(--mid-dark);
+  --mid-soft: var(--mid-soft-dark);
+  --lo: var(--lo-dark);
+  --lo-soft: var(--lo-soft-dark);
+  --parent: var(--parent-dark);
+  --risk: var(--risk-dark);
+  --up: var(--up-dark);
+  --down: var(--down-dark);
+  --float-bg: var(--float-bg-dark);
+  --tip-bg: var(--tip-bg-dark);
+  --shadow: 0 1px 2px rgba(0, 0, 0, .28), 0 1px 3px rgba(0, 0, 0, .35);
+  --float-shadow: 0 4px 18px rgba(0, 0, 0, .45);
 }
 
 @supports (color: light-dark(white, black)) {
@@ -128,6 +126,11 @@ html, body {
 }
 small { font-size: var(--fs-cap); }
 a { color: var(--accent); }
+
+/* 外觀切換鈕（theme.js 填圖示與文字；外框沿用各頁的 .nav-pill） */
+.theme-btn { font-family: inherit; cursor: pointer; white-space: nowrap; }
+.theme-btn svg { flex: none; }
+@media (max-width: 760px) { .theme-btn span { display: none; } }  /* 手機只留圖示 */
 
 :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--accent);

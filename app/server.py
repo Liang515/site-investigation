@@ -151,7 +151,7 @@ async def server_timing(request: Request, call_next):
 # ── CDN 快取：同一版部署裡結果固定的 GET 請求由 Vercel CDN 直接回應，不再執行程式（省 CPU 時間）──
 # Vercel 每次部署會清掉 CDN 快取，資料更新後不會拿到舊結果。查地址、點建物要記使用次數，不快取。
 CDN_CACHED = (
-    "/", "/stats", "/about", "/common.css", "/charts.js",
+    "/", "/stats", "/about", "/common.css", "/charts.js", "/theme.js",
     "/favicon.ico", "/logo.png", "/favicon.png", "/apple-touch-icon.png",
     "/api/buildings", "/api/hazards", "/api/pick", "/api/suggest", "/api/dashboard", "/api/stats",
 )
@@ -366,6 +366,12 @@ def about():
 @app.get("/charts.js", include_in_schema=False)
 def charts_js():
     return FileResponse(STATIC / "charts.js", media_type="text/javascript",
+                        headers={"Cache-Control": "public, max-age=3600"})
+
+
+@app.get("/theme.js", include_in_schema=False)
+def theme_js():
+    return FileResponse(STATIC / "theme.js", media_type="text/javascript",
                         headers={"Cache-Control": "public, max-age=3600"})
 
 
