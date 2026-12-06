@@ -30,62 +30,110 @@
   h1 img { border-radius: 7px; display: block; }
   h2 { font-size: var(--fs-title); margin: 0 0 4px; }
   .muted { color: var(--muted); font-size: var(--fs-cap); }
-  .area-panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px;
-    box-shadow: var(--shadow); display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .area { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .asof-pill { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 99px; background: var(--soft);
-    border: 1px solid var(--line); color: var(--muted); font-size: var(--fs-cap); font-variant-numeric: tabular-nums; }
-  .asof-pill:empty { display: none; }
-  select { font: inherit; font-size: 14px; font-weight: 600; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); color: var(--ink); min-block-size: 36px; cursor: pointer; }
-  select:hover { border-color: var(--accent); }
+  .area-panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 16px;
+    box-shadow: var(--shadow); display: flex; justify-content: space-between; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
+  .area { display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: center; }
+  .asof-meta { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-cap); font-variant-numeric: tabular-nums; }
+  .asof-meta:empty { display: none; }
+  .asof-meta::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--hi); opacity: .75; flex: none; }
   section.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; margin-top: 16px; box-shadow: var(--shadow); transition: opacity .15s; }
   section.card.loading { opacity: .55; }
   .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
   .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .seg { display: inline-flex; background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 3px; gap: 2px; flex-wrap: wrap; }
-  .seg button { font: inherit; font-size: 13px; font-weight: 600; border: 1px solid transparent; background: none; padding: 4px 10px; border-radius: 6px; color: var(--muted); cursor: pointer; min-block-size: 28px; white-space: nowrap; }
+  .seg { display: inline-flex; background: color-mix(in srgb, var(--bg) 72%, var(--panel)); border: 1px solid var(--line); border-radius: 8px; padding: 3px; gap: 2px; flex-wrap: wrap; }
+  .seg:empty { display: none; }
+  .seg button { font: inherit; font-size: 13px; font-weight: 600; border: 1px solid transparent; background: none; padding: 4px 10px; border-radius: 6px; color: var(--muted); cursor: pointer; min-block-size: 28px; white-space: nowrap; transition: color .15s, background .15s; }
+  .seg button:hover:not([aria-pressed="true"]) { color: var(--ink); }
   .seg button[aria-pressed="true"] { background: var(--panel); color: var(--ink); border-color: var(--line); box-shadow: var(--shadow); }
+  :root[data-theme="dark"] .seg button[aria-pressed="true"] { background: var(--soft); }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .seg button[aria-pressed="true"] { background: var(--soft); }
+  }
   .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
-  .kpi { background: var(--soft); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; container-type: inline-size; }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; container-type: inline-size; }
   .kpi .v { font-size: 24px; line-height: 1.25; font-weight: 700; font-variant-numeric: tabular-nums; margin: 2px 0; letter-spacing: -.01em; white-space: nowrap; }
   .kpi .v .unit { font-size: 13px; font-weight: 400; }
   .kpi .l { font-size: var(--fs-cap); line-height: 1.45; color: var(--muted); }
   .kpi .l:empty { display: none; }
   .up { color: var(--up); white-space: nowrap; }
   .down { color: var(--down); white-space: nowrap; }
-  .legend { display: flex; gap: 4px 12px; flex-wrap: wrap; font-size: var(--fs-cap); color: var(--muted); margin: 6px 0 2px; }
-  .legend i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 4px; border-radius: 2px; }
+  .legend { display: flex; gap: 4px 14px; flex-wrap: wrap; align-items: center; font-size: var(--fs-cap); color: var(--muted); margin: 6px 0 2px; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .legend i { display: inline-block; width: 14px; height: 2.5px; border-radius: 2px; flex: none; }
+  .legend i.dashed { height: 0; border-top: 2px dashed var(--parent); background: none; }
+  .legend i.band { height: 10px; background: var(--accent); opacity: .2; }
+  .legend i.faint { width: 8px; height: 8px; border-radius: 50%; background: var(--panel); border: 1.5px solid var(--accent); }
   .chart { position: relative; margin-top: 18px; }
-  .dist { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px 24px; }
-  .dist h3, .risk h3 { font-size: 13px; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
-  .bar { display: grid; grid-template-columns: 104px 1fr 52px; gap: 8px; align-items: center; font-size: 13px; margin: 3px 0; }
-  .bar .track { background: var(--soft); border-radius: 4px; height: 12px; position: relative; overflow: hidden; }
-  .bar .fill { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 4px; }
+  .dist { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+  .dist h3, .risk h3 { font-size: 13px; color: var(--ink); margin: 0 0 10px; font-weight: 600; }
+  .dist h3 span { color: var(--muted); font-weight: 400; }
+  .bar { display: grid; grid-template-columns: 104px 1fr 48px; gap: 8px; align-items: center; font-size: 13px; margin: 6px 0; }
+  .bar:last-child { margin-bottom: 0; }
+  .bar .track { background: var(--soft); border-radius: 99px; height: 8px; position: relative; overflow: hidden; }
+  .bar .fill { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 99px; }
   .bar .num { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
-  .risk .row { display: grid; grid-template-columns: 180px 1fr 150px; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .risk .row { display: grid; grid-template-columns: 184px 1fr 112px; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
   .risk .row:last-child { border-bottom: 0; }
-  .risk .track { background: var(--soft); border-radius: 4px; height: 12px; position: relative; }
-  .risk .fill { position: absolute; inset: 0 auto 0 0; background: var(--risk); opacity: .82; border-radius: 4px; }
-  .risk .mark { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); opacity: .65; }
-  .risk .pct { text-align: right; font-variant-numeric: tabular-nums; }
+  .risk .row.sub > span:first-child { padding-inline-start: 14px; color: var(--muted); }
+  .risk .track { background: var(--soft); border-radius: 99px; height: 8px; position: relative; }
+  .risk .fill { position: absolute; inset: 0 auto 0 0; background: var(--risk); opacity: .82; border-radius: 99px; }
+  .risk .mark { position: absolute; top: -3px; bottom: -3px; width: 2px; border-radius: 1px; background: var(--ink); opacity: .7; }
+  .risk .pct { text-align: right; font-variant-numeric: tabular-nums; line-height: 1.3; }
   .risk .pct small { display: block; color: var(--muted); font-size: 11px; }
+  .risk-foot { margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--line); }
   .na { color: var(--muted); font-size: var(--fs-cap); }
-  ul.notes { padding-left: 18px; margin: 6px 0 0; color: var(--muted); font-size: var(--fs-cap); }
-  ul.notes li { margin: 3px 0; }
+  ul.notes { padding-left: 18px; margin: 12px 0 0; color: var(--muted); font-size: var(--fs-cap); line-height: 1.7; }
+  ul.notes li { margin: 4px 0; }
   .empty { color: var(--muted); padding: 24px 0; text-align: center; }
   #errBox { margin-top: 12px; padding: 10px 14px; border-radius: 8px; background: var(--lo-soft); color: var(--lo); font-size: 13px; }
-  /* ── 視覺層次：圖示、區域面板漸層、KPI 卡色調 ── */
+  /* ── 視覺層次：圖示、一體式地區選單、KPI 與區塊 ── */
+  :root { --vol-bar: #93c5fd; }
+  :root[data-theme="dark"] { --vol-bar: color-mix(in srgb, var(--accent) 44%, var(--panel)); }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --vol-bar: color-mix(in srgb, var(--accent) 44%, var(--panel)); }
+  }
   .ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .area-panel { background: linear-gradient(135deg, var(--accent-soft) 0%, color-mix(in srgb, var(--accent-soft) 35%, var(--panel)) 55%, var(--panel) 100%); }
+  .area-panel { background: linear-gradient(135deg, color-mix(in srgb, var(--accent-soft) 55%, var(--panel)) 0%, var(--panel) 60%); }
   .area-panel .muted, .head .muted { text-wrap: pretty; }
   .area-panel > .muted { word-break: keep-all; }  /* 只在標點處換行：「結果僅供參考」整句留在一起 */
-  /* 縣市／區選單與下方「全部｜大樓…」分段鈕同一套樣式：淡灰槽＋白色圓角鈕 */
-  .area-seg { flex-wrap: nowrap; }
-  .area-seg select { appearance: none; -webkit-appearance: none; font-size: 13px; padding: 4px 26px 4px 10px; min-block-size: 28px;
-    border-radius: 6px; background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m3 4.5 3 3 3-3' fill='none' stroke='%2394a3b8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 7px center / 12px;
-    box-shadow: var(--shadow); }
-  .area-pin { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); flex: none; }
-  .area-pin .ico { width: 18px; height: 18px; }
+  /* 一體式地區選單：單層白底細框＋左側柔和地標圖示＋細分隔線，避免多層方框與突兀外框 */
+  .area-picker { display: inline-flex; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
+    box-shadow: var(--shadow); padding: 2px; transition: border-color .15s, box-shadow .15s; }
+  .area-picker:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+  .area-picker:has(select:focus-visible) { border-color: color-mix(in srgb, var(--accent) 70%, var(--line));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
+  .area-pin { display: inline-flex; align-items: center; justify-content: center; padding: 0 2px 0 9px; color: var(--accent); opacity: .85; flex: none; pointer-events: none; }
+  .area-pin .ico { width: 15px; height: 15px; stroke-width: 2.1; }
+  .area-sep { width: 1px; height: 16px; background: var(--line); margin: 0 2px; flex: none; }
+  .area-picker:has(#town[hidden]) .area-sep { display: none; }
+  .area-picker select { appearance: none; -webkit-appearance: none; font: inherit; font-size: 13.5px; font-weight: 600;
+    color: var(--ink); border: 0; border-radius: 7px; padding: 5px 26px 5px 9px; min-block-size: 32px; cursor: pointer;
+    background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m3 4.5 3 3 3-3' fill='none' stroke='%2394a3b8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 8px center / 12px;
+    transition: background-color .15s, color .15s; }
+  .area-picker select:hover { background-color: var(--soft); }
+  .area-picker select:focus-visible { outline: 2px solid transparent; background-color: var(--accent-soft); color: var(--accent); }
+  .area-picker select option { background: var(--panel); color: var(--ink); font-weight: 500; }
+  /* 桌面指標裝置且支援 Customizable Select 時，啟用原生 CSS 客製化下拉面板（觸控裝置保留系統原生選單） */
+  @media (hover: hover) and (pointer: fine) {
+    @supports (appearance: base-select) {
+      .area-picker select,
+      .area-picker select::picker(select) { appearance: base-select; }
+      .area-picker select { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; background-image: none; }
+      .area-picker select::picker-icon { content: ""; width: 12px; height: 12px; color: var(--muted); flex: none;
+        background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m3 4.5 3 3 3-3' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat center / 12px;
+        transition: transform .15s, color .15s; }
+      .area-picker select:open::picker-icon,
+      .area-picker select:focus-visible::picker-icon { color: var(--accent); }
+      .area-picker select:open::picker-icon { transform: rotate(180deg); }
+      .area-picker select::picker(select) { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink);
+        padding: 4px; margin-block-start: 6px; min-inline-size: 112px; box-shadow: var(--float-shadow); max-block-size: min(320px, 50dvh); overflow-y: auto; scrollbar-width: thin; }
+      .area-picker select option { padding: 6px 10px; border-radius: 7px; font-size: 13px; gap: 6px; cursor: pointer; }
+      .area-picker select option:hover,
+      .area-picker select option:focus-visible { background: var(--accent-soft); color: var(--accent); }
+      .area-picker select option:checked { font-weight: 600; color: var(--accent); }
+      .area-picker select option::checkmark { color: var(--accent); font-size: 12px; }
+    }
+  }
   h2.t { display: flex; align-items: center; gap: 9px; }
   .sec-ico { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); flex: none; }
   .sec-ico.money { background: var(--mid-soft); color: var(--mid); }
@@ -103,12 +151,10 @@
     .kpi .ki .ico { width: 15px; height: 15px; }
     .kpi .v { font-size: 20px; }
   }
-  .bar .fill { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 55%, var(--panel)), var(--accent)); }
-  .dist > div { padding: 12px 14px; border-radius: 10px; background: var(--soft); border: 1px solid var(--line); }
-  .dist .bar .track { background: var(--panel); }
-  .risk .fill { background: linear-gradient(90deg, color-mix(in srgb, var(--risk) 50%, var(--panel)), var(--risk)); opacity: 1; }
+  .dist > div { padding: 14px 16px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); }
   @media (pointer: coarse) {
     .seg button { min-block-size: 34px; }
+    .area-picker select { min-block-size: 38px; }
   }
   @media (max-width: 780px) {
     .kpi { padding: 10px 12px; gap: 9px; }
@@ -121,9 +167,8 @@
     h1 { font-size: 16px; line-height: 24px; gap: 6px; white-space: nowrap; }
     h1 img { width: 24px; height: 24px; }
     .area-panel { padding: 12px; gap: 8px; }
-    .area { gap: 6px; }
-    .area-pin { width: 32px; height: 32px; }
-    .area-seg select { font-size: 16px; padding: 4px 26px 4px 10px; min-block-size: 32px; }  /* 16px：iOS 點選單不自動放大 */
+    .area { gap: 6px 10px; }
+    .area-picker select { font-size: 16px; min-block-size: 36px; }  /* 16px：iOS 點選單不自動放大 */
     section.card { padding: 14px; margin-top: 12px; }
     .head { gap: 10px; margin-bottom: 12px; }
     .head .muted.sub2 { margin-left: 0; }
@@ -140,8 +185,9 @@
     .kpi .v { grid-column: 2; grid-row: 1 / 3; font-size: 20px; margin: 0; text-align: right; }
     .kpi .l:first-child { grid-column: 1; grid-row: 1; font-size: 13px; font-weight: 600; color: var(--ink); }
     .kpi .l:last-child { grid-column: 1; grid-row: 2; }
-    .dist { grid-template-columns: 1fr; gap: 12px; }
-    .risk .row { grid-template-columns: 1fr 96px; }
+    .dist { grid-template-columns: 1fr; gap: 10px; }
+    .dist > div { padding: 12px 14px; }
+    .risk .row { grid-template-columns: 1fr 96px; gap: 6px 10px; }
     .risk .row .track { grid-column: 1 / -1; grid-row: 2; }
   }
 </style>
@@ -162,12 +208,13 @@
   </header>
   <div class="area-panel">
     <div class="area">
-      <span class="area-pin" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/></svg></span>
-      <div class="seg area-seg" role="group" aria-label="地區">
-        <select id="county" aria-label="縣市"></select>
-        <select id="town" aria-label="鄉鎮市區"></select>
+      <div class="area-picker" role="group" aria-label="地區">
+        <span class="area-pin" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/></svg></span>
+        <select id="county" name="county" aria-label="縣市"></select>
+        <span class="area-sep" aria-hidden="true"></span>
+        <select id="town" name="town" aria-label="鄉鎮市區"></select>
       </div>
-      <span class="asof-pill" id="asof"></span>
+      <span class="asof-meta" id="asof"></span>
     </div>
     <span class="muted">實價登錄成交、建物與災害潛勢統計・非官方工具，結果僅供參考</span>
   </div>
@@ -197,7 +244,7 @@
   </section>
 
   <section class="card risk data-card">
-    <div class="head"><div><h2 class="t"><span class="sec-ico safe" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>災害潛勢</h2><div class="muted sub2" id="riskSub">門牌落在各潛勢範圍內的比例；黑線為比較區域</div></div></div>
+    <div class="head"><div><h2 class="t"><span class="sec-ico safe" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>災害潛勢</h2><div class="muted sub2" id="riskSub">門牌落在各潛勢範圍內的比例；豎線為比較區域</div></div></div>
     <div id="risk"></div>
   </section>
 
@@ -222,7 +269,7 @@ const MIN_N = 5;
 const DIM_NAME = { age: "屋齡", type: "建物型態", structure: "構造", floors: "總樓層" };
 const RISK_ROWS = [
   ["flood", "淹水潛勢（24 小時 500 mm）"],
-  ["flood_deep", "　其中淹水 0.5 公尺以上"],
+  ["flood_deep", "其中淹水 0.5 公尺以上", true],
   ["liq_high", "土壤液化 高潛勢"],
   ["liq_mid", "土壤液化 中潛勢"],
   ["fault", "活動斷層地質敏感區"],
@@ -234,7 +281,7 @@ let state = { county: params.get("county") || "", town: params.get("town") || ""
 let data = null;
 
 const pct = (a, b) => b ? a / b * 100 : null;
-const fmtPct = v => v == null ? "—" : v < 1 && v > 0 ? `${v.toFixed(1)}%` : `${Math.round(v)}%`;
+const fmtPct = v => v == null ? "—" : v === 0 ? "0%" : v < 0.1 ? "<0.1%" : v < 0.95 ? `${v.toFixed(1)}%` : `${Math.round(v)}%`;
 const areaName = (c, t) => t || c;
 const dataCards = document.querySelectorAll(".data-card");
 function setLoading(on) {
@@ -345,9 +392,9 @@ function renderPrice() {
     <div class="kpi k-vol">${ki('<rect x="3" y="12" width="4" height="9" rx="1"/><rect x="10" y="7" width="4" height="14" rx="1"/><rect x="17" y="3" width="4" height="18" rx="1"/>')}<div class="kb"><div class="l">${y} 年成交筆數</div><div class="v">${last[1].toLocaleString()}</div>
       <div class="l">${prev ? `比 ${y - 1} 年 ${deltaHtml(vol)}` : ""}</div></div></div>` : "";
   $("legend").innerHTML = `<span><i style="background:var(--accent)"></i>${esc(name)}</span>`
-    + (prow.length ? `<span><i style="background:var(--parent)"></i>${esc(pname)}</span>` : "")
-    + `<span><i style="background:var(--accent);opacity:.2;height:10px"></i>25%–75%</span>`
-    + (ff != null && rows.some(r => ms(r[0]) > ff) ? `<span>虛線：申報未齊</span>` : "");
+    + (prow.length ? `<span><i class="dashed"></i>${esc(pname)}</span>` : "")
+    + `<span><i class="band"></i>25%–75%</span>`
+    + (ff != null && rows.some(r => ms(r[0]) > ff) ? `<span><i class="faint"></i>虛線：申報未齊</span>` : "");
   const xFmt = state.per === "Y" ? (x => `${new Date(x).getUTCFullYear()} 年`)
     : (x => { const d = new Date(x); return `${d.getUTCFullYear()} Q${d.getUTCMonth() / 3 + 1}`; });
   lineChart($("priceChart"), [
@@ -355,7 +402,7 @@ function renderPrice() {
       points: prow.filter(r => r[1] >= MIN_N).map(r => [ms(r[0]), r[2]]) }] : []),
     { name, color: "var(--accent)", faintFrom: ff, points: ok.map(r => [ms(r[0]), r[3]]), band: ok.map(r => [ms(r[0]), r[2], r[4]]) },
   ], { yFmt: v => `${Math.round(v / 1e4)}萬`, xFmt, label: `${name} 每坪單價中位數`, tipFmt: v => `${wan(v)}/坪` });
-  barChart($("volChart"), rows.map(r => [ms(r[0]), r[1], ff != null && ms(r[0]) > ff]), { xFmt, label: "成交筆數", color: "#93c5fd" });
+  barChart($("volChart"), rows.map(r => [ms(r[0]), r[1], ff != null && ms(r[0]) > ff]), { xFmt, label: "成交筆數", color: "var(--vol-bar)" });
 }
 
 function renderDist() {
@@ -363,7 +410,7 @@ function renderDist() {
     const total = items.reduce((a, [, n]) => a + n, 0);
     if (!total) return `<div><h3>${DIM_NAME[dim]}</h3><div class="na">沒有資料</div></div>`;
     const max = Math.max(...items.map(([, n]) => n));
-    return `<div><h3>${DIM_NAME[dim]} <span style="font-weight:400">（${total.toLocaleString()} 個門牌）</span></h3>` + items.map(([b, n]) =>
+    return `<div><h3>${DIM_NAME[dim]} <span>（${total.toLocaleString()} 個門牌）</span></h3>` + items.map(([b, n]) =>
       `<div class="bar" title="${n.toLocaleString()} 個門牌"><span>${esc(b)}</span><span class="track"><span class="fill" style="width:${n / max * 100}%"></span></span>
        <span class="num">${fmtPct(pct(n, total))}</span></div>`).join("") + `</div>`;
   }).join("");
@@ -372,17 +419,17 @@ function renderDist() {
 function renderRisk() {
   const r = data.risk, p = data.parent_risk;
   const pname = data.parent ? areaName(...data.parent) : null;
-  $("riskSub").textContent = `${r.doors.toLocaleString()} 個門牌落在各潛勢範圍內的比例` + (pname ? `；黑線為${pname}` : "");
-  const rows = RISK_ROWS.map(([k, label]) => [label, r[k] == null ? null : pct(r[k], r.base[k]), p && p[k] != null ? pct(p[k], p.base[k]) : null]);
+  $("riskSub").textContent = `${r.doors.toLocaleString()} 個門牌落在各潛勢範圍內的比例` + (pname ? `；豎線為${pname}` : "");
+  const rows = RISK_ROWS.map(([k, label, sub]) => [label, r[k] == null ? null : pct(r[k], r.base[k]), p && p[k] != null ? pct(p[k], p.base[k]) : null, sub]);
   rows.push([`離最近消防隊超過 ${data.fire_far_m / 1000} 公里`, r.fire_m == null ? null : pct(r.fire_far, r.doors),
-             p?.fire_m != null ? pct(p.fire_far, p.doors) : null]);
+             p?.fire_m != null ? pct(p.fire_far, p.doors) : null, false]);
   const max = Math.max(5, ...rows.flatMap(([, a, b]) => [a ?? 0, b ?? 0]));
-  $("risk").innerHTML = rows.map(([label, a, b]) => `<div class="row"><span>${esc(label)}</span>`
+  $("risk").innerHTML = rows.map(([label, a, b, sub]) => `<div class="row${sub ? " sub" : ""}"><span>${esc(label)}</span>`
     + (a == null ? `<span class="na">此區無圖資</span><span></span>`
       : `<span class="track"><span class="fill" style="width:${a / max * 100}%"></span>${b != null ? `<span class="mark" style="left:${b / max * 100}%"></span>` : ""}</span>
          <span class="pct">${fmtPct(a)}${b != null ? `<small>${esc(pname)} ${fmtPct(b)}</small>` : ""}</span>`)
     + `</div>`).join("")
-    + (r.fire_m != null ? `<p class="muted" style="margin:10px 0 0">門牌到最近消防隊的直線距離中位數：${(r.fire_m / 1000).toFixed(1)} 公里${p?.fire_m != null ? `（${esc(pname)} ${(p.fire_m / 1000).toFixed(1)} 公里）` : ""}</p>` : "");
+    + (r.fire_m != null ? `<p class="muted risk-foot">門牌到最近消防隊的直線距離中位數：${(r.fire_m / 1000).toFixed(1)} 公里${p?.fire_m != null ? `（${esc(pname)} ${(p.fire_m / 1000).toFixed(1)} 公里）` : ""}</p>` : "");
 }
 
 $("county").addEventListener("change", e => { state.county = e.target.value; state.town = ""; load(); });
