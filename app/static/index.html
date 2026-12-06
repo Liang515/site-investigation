@@ -11,8 +11,8 @@
 <link rel="icon" type="image/png" href="/favicon.png?v=3" sizes="64x64">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <title>建物查詢平台</title>
-<script src="/theme.js?v=1"></script>
-<link rel="stylesheet" href="/common.css?v=3">
+<script src="/theme.js?v=2"></script>
+<link rel="stylesheet" href="/common.css?v=4">
 <link rel="stylesheet" href="/vendor/maplibre-gl-6.16.0/maplibre-gl.css">
 <style>
   html, body { height: 100%; }
@@ -23,7 +23,6 @@
   .brand { display: flex; align-items: center; gap: 8px; white-space: nowrap; flex: none; }
   .brand img { width: 28px; height: 28px; border-radius: 7px; flex: none; }
   .top-nav { display: flex; align-items: center; gap: 4px; flex: none; }
-  .top-nav .theme-btn span { display: none; }  /* 側欄窄，外觀鈕只留圖示（文字在 tooltip），標題才不會換行 */
   .top-nav .theme-btn { min-block-size: 0; align-self: stretch; }  /* 不吃側欄 button 的 32px 最小高度，和旁邊的連結鈕同高 */
   .nav-pill { display: inline-flex; align-items: center; gap: 3px; padding: 4px 8px; border-radius: 7px;
     background: var(--soft); border: 1px solid var(--line); color: var(--ink); font-size: var(--fs-cap);
@@ -196,6 +195,7 @@
   .meta-sec { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 14px; }
   .fb { margin-top: 14px; }
   .meta-sec .fb { margin-top: 0; }
+  aside:has(#result .fb) .fb-general { display: none; }  /* 有結果時只留結果卡裡的回報，入口只有一個 */
   .fbform { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; font-size: var(--fs-cap); color: var(--muted); }
   .fbform label { display: flex; flex-direction: column; gap: 4px; }
   .fbform .wide { grid-column: 1 / -1; }
@@ -1604,7 +1604,7 @@ document.querySelector(".fb-general select").innerHTML = FB_KINDS.filter(([k]) =
   .map(([k, t]) => `<option value="${k}">${t}</option>`).join("");
 function feedbackHtml(r, building = "") {
   const addr = r.county && !r.normalized.startsWith(r.county) ? `${r.county}${r.town || ""}${r.normalized}` : r.normalized;
-  return `<details class="fb fold-card"><summary>資料有誤？回報問題</summary>
+  return `<details class="fb fold-card"><summary>回報問題</summary>
     <form class="fbform" data-addr="${esc(addr)}" data-shown="${esc(r.floors_above ?? "")}" data-bldg="${esc(building)}">
       <label class="wide">問題類型<select name="kind">${FB_KINDS.map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select></label>
       <label class="fl">地上樓層<input name="floors_above" type="number" min="1" max="110"></label>

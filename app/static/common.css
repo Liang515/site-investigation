@@ -130,10 +130,18 @@ small { font-size: var(--fs-cap); }
 :where(p, li, dd, td, blockquote) { text-wrap: pretty; }
 a { color: var(--accent); }
 
-/* 外觀切換鈕（theme.js 填圖示與文字；外框沿用各頁的 .nav-pill） */
+/* 外觀鈕（theme.js 填「目前模式圖示＋外觀」；外框沿用各頁的 .nav-pill）與它的選單 */
 .theme-btn { font-family: inherit; cursor: pointer; white-space: nowrap; }
 .theme-btn svg { flex: none; }
-@media (max-width: 760px) { .theme-btn span { display: none; } }  /* 手機只留圖示 */
+.theme-menu { position: fixed; inset: auto; margin: 0; min-width: 148px; padding: 4px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel); color: var(--ink); box-shadow: var(--float-shadow); }
+.theme-menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--ink); font: inherit; font-size: 13px; font-weight: 500; text-align: left; cursor: pointer; }
+.theme-menu button:hover, .theme-menu button:focus-visible { background: var(--accent-soft); color: var(--accent); outline: none; }
+.theme-menu button span { flex: 1; }
+.theme-menu .tm-check { visibility: hidden; color: var(--accent); }
+.theme-menu [aria-checked="true"] { font-weight: 600; }
+.theme-menu [aria-checked="true"] .tm-check { visibility: visible; }
 
 :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--accent);
