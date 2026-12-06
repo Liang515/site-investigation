@@ -801,7 +801,7 @@ async function loadBuildings() {
   if (map.getZoom() < 15.5) {
     bldgTruncated = false;
     syncZoomHint();
-    if (bldgBox) { map.getSource("bldg").setData(EMPTY_FC); bldgIdsByUid.clear(); bldgIdsByAddr.clear(); bldgBox = ""; }
+    if (bldgBox) { map.removeFeatureState({ source: "bldg" }); map.getSource("bldg").setData(EMPTY_FC); bldgIdsByUid.clear(); bldgIdsByAddr.clear(); bldgBox = ""; }
     return;
   }
   const box = snapBox(map.getBounds(), 0.005);
@@ -812,6 +812,8 @@ async function loadBuildings() {
     const data = await r.json();
     if (seq !== bldgSeq) return;
     indexBuildings(data);
+    // feature id 是每次回應的流水號：換範圍後同一個 id 會是別棟，舊的選中／Hover 狀態要先清掉，否則會染到別棟
+    map.removeFeatureState({ source: "bldg" });
     map.getSource("bldg").setData(data);
     if (selectedUid) setBldgState("uid", selectedUid, { selected: true });
     if (hoverTarget) setBldgState(hoverTarget.prop, hoverTarget.val, { hover: true });
