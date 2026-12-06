@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <title>區域統計 — 建物查詢平台</title>
 <script src="/theme.js?v=1"></script>
-<link rel="stylesheet" href="/common.css?v=2">
+<link rel="stylesheet" href="/common.css?v=3">
 <style>
   main { max-width: 960px; margin: 0 auto; padding: 0 16px 64px; }
   header.topbar { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 92%, transparent);
@@ -78,6 +78,7 @@
   .ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .area-panel { background: linear-gradient(135deg, var(--accent-soft) 0%, color-mix(in srgb, var(--accent-soft) 35%, var(--panel)) 55%, var(--panel) 100%); }
   .area-panel .muted, .head .muted { text-wrap: pretty; }
+  .area-panel > .muted { word-break: keep-all; }  /* 只在標點處換行：「結果僅供參考」整句留在一起 */
   .area-panel select { background: var(--panel); }
   .area-pin { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); flex: none; }
   .area-pin .ico { width: 18px; height: 18px; }
@@ -152,7 +153,7 @@
       <h1><a href="/" aria-label="回查詢頁"><img src="/logo.png" alt="" width="28" height="28"></a>區域統計</h1>
     </div>
     <div class="top-right">
-      <a class="nav-pill" href="/about">資料來源與授權</a>
+      <a class="nav-pill" href="/about">資料來源</a>
       <button type="button" class="nav-pill theme-btn">外觀</button>
     </div>
   </header>
