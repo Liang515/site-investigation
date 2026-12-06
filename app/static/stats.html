@@ -79,7 +79,11 @@
   .area-panel { background: linear-gradient(135deg, var(--accent-soft) 0%, color-mix(in srgb, var(--accent-soft) 35%, var(--panel)) 55%, var(--panel) 100%); }
   .area-panel .muted, .head .muted { text-wrap: pretty; }
   .area-panel > .muted { word-break: keep-all; }  /* 只在標點處換行：「結果僅供參考」整句留在一起 */
-  .area-panel select { background: var(--panel); }
+  /* 縣市／區選單與下方「全部｜大樓…」分段鈕同一套樣式：淡灰槽＋白色圓角鈕 */
+  .area-seg { flex-wrap: nowrap; }
+  .area-seg select { appearance: none; -webkit-appearance: none; font-size: 13px; padding: 4px 26px 4px 10px; min-block-size: 28px;
+    border-radius: 6px; background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m3 4.5 3 3 3-3' fill='none' stroke='%2394a3b8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 7px center / 12px;
+    box-shadow: var(--shadow); }
   .area-pin { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); flex: none; }
   .area-pin .ico { width: 18px; height: 18px; }
   h2.t { display: flex; align-items: center; gap: 9px; }
@@ -88,8 +92,7 @@
   .sec-ico.safe { background: var(--lo-soft); color: var(--lo); }
   .sec-ico.info { background: var(--soft); color: var(--muted); }
   .head .muted.sub2 { margin-left: 39px; }
-  .kpi { display: flex; gap: 12px; align-items: flex-start; background: var(--panel); box-shadow: var(--shadow); position: relative; overflow: hidden; }
-  .kpi::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--kc, var(--accent)); }
+  .kpi { display: flex; gap: 12px; align-items: flex-start; background: var(--panel); }
   .kpi .ki { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; flex: none;
     background: color-mix(in srgb, var(--kc, var(--accent)) 14%, var(--panel)); color: var(--kc, var(--accent)); }
   .kpi .ki .ico { width: 18px; height: 18px; }
@@ -120,7 +123,7 @@
     .area-panel { padding: 12px; gap: 8px; }
     .area { gap: 6px; }
     .area-pin { width: 32px; height: 32px; }
-    select { font-size: 16px; padding: 5px 10px; min-block-size: 34px; }
+    .area-seg select { font-size: 16px; padding: 4px 26px 4px 10px; min-block-size: 32px; }  /* 16px：iOS 點選單不自動放大 */
     section.card { padding: 14px; margin-top: 12px; }
     .head { gap: 10px; margin-bottom: 12px; }
     .head .muted.sub2 { margin-left: 0; }
@@ -160,8 +163,10 @@
   <div class="area-panel">
     <div class="area">
       <span class="area-pin" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/></svg></span>
-      <select id="county" aria-label="縣市"></select>
-      <select id="town" aria-label="鄉鎮市區"></select>
+      <div class="seg area-seg" role="group" aria-label="地區">
+        <select id="county" aria-label="縣市"></select>
+        <select id="town" aria-label="鄉鎮市區"></select>
+      </div>
       <span class="asof-pill" id="asof"></span>
     </div>
     <span class="muted">實價登錄成交、建物與災害潛勢統計・非官方工具，結果僅供參考</span>
