@@ -11,4 +11,5 @@ __pycache__/
 local/
 # 交接與 Claude 專案說明（本機用，不公開）
 /HANDOFF.md
+/HANDOFF.archive.md
 /CLAUDE.md
