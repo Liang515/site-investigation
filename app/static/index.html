@@ -234,13 +234,13 @@
   /* 樓層主視覺：色塊沿用地圖圖例的樓層色，搭配建物圖示 */
   .floor-hero { display: flex; align-items: center; gap: 12px; }
   .floor-tile { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 14px; background: var(--fc); color: var(--fic);
-    flex: none; box-shadow: inset 0 -3px 0 rgba(0,0,0,.12), 0 2px 6px color-mix(in srgb, var(--fc) 45%, transparent); }
+    flex: none; }
   .floor-tile .ico { width: 28px; height: 28px; stroke-width: 1.7; }
   .big.unknown { font-size: 22px; color: var(--muted); }
 
   .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
-  .fact { display: flex; gap: 9px; align-items: flex-start; padding: 10px; border-radius: 9px; background: var(--soft); border: 1px solid var(--line); min-width: 0; }
-  .fact .fi { width: 28px; height: 28px; background: var(--panel); }
+  .fact { display: flex; gap: 9px; align-items: flex-start; padding: 10px; border-radius: 9px; background: var(--panel); border: 1px solid var(--line); min-width: 0; }
+  .fact .fi { width: 28px; height: 28px; }
   .fact .ico { width: 15px; height: 15px; }
   .fact > div { min-width: 0; }
   .fact .fl { display: block; font-size: 11.5px; color: var(--muted); line-height: 1.3; }
@@ -274,7 +274,7 @@
 
   /* 消防資源三格小統計 */
   .stat3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
-  .stat3 > div { padding: 8px 9px; border-radius: 9px; background: var(--soft); border: 1px solid var(--line); min-width: 0; }
+  .stat3 > div { padding: 8px 9px; border-radius: 9px; background: var(--panel); border: 1px solid var(--line); min-width: 0; }
   .stat3 .sv { display: block; font-size: 15px; font-weight: 700; line-height: 1.3; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .stat3 .sv small { font-size: 11.5px; font-weight: 500; color: var(--muted); margin-left: 2px; }
   .stat3 .sl { display: block; font-size: 11.5px; color: var(--muted); line-height: 1.35; overflow-wrap: anywhere; text-wrap: balance; }
