@@ -1,10 +1,13 @@
 """地圖立體繪製用的小工具（不碰資料庫、不用建庫套件，部署環境也能用）。"""
 
+from collections import defaultdict
+
 FLOOR_M = 3.2  # 立體高度：每層公尺數
 TOWER_MARGIN = 2  # OSM 建物比臺北建照外框高出這麼多層以上，視為裙樓上的塔樓
 TOWER_MAX_SHARE = 0.5  # 塔樓外框要小於建照外框的這個比例；差不多大的是同一棟、只是樓層不同
 MINOR_PERMIT_FLOORS = 2  # 建照外框只有 1–2 層、OSM 同位置高很多：多半是舊大樓後來的增建小建照
 CITY_COVERED_MAX = 0.3  # 市府外框被 OSM 建物蓋住超過此比例就改畫 OSM
+NESTED_SHARE = 0.8  # 小外框有這麼多落在已畫的大外框裡（又不是塔樓）：同一棟畫了兩次，不畫小的
 
 
 def extrude_height(floors, height):
@@ -100,4 +103,46 @@ def resolve_overlaps(osm: list[tuple], city_rows: list[tuple], modeled: set[str]
             if g.area and sum(_inter_area(g, city[int(j)][2])
                               for j in ctree.query(g, predicate="intersects")) / g.area >= 0.5:
                 drop_osm.add(i)
+    city = _drop_nested(osm, city, drop_osm, modeled | trusted)
     return city, drop_osm
+
+
+def _drop_nested(osm: list[tuple], city: list[tuple], drop_osm: set[int], keep: set[str]) -> list[tuple]:
+    """同一棟畫了兩次（地圖上一大一小的內外圈）：小外框有 NESTED_SHARE 以上落在要畫的大外框裡就不畫，
+    會直接加進 drop_osm、回傳拿掉後的市府外框。例外照畫：比大外框高出 TOWER_MARGIN 層以上的（裙樓上的塔樓）、
+    大外框樓層未知而小的知道（樓層資訊只在小的上）、人工校正或有手工模型的（keep）。"""
+    import shapely
+
+    drawn = [("osm", i, o[0], o[1], o[4]) for i, o in enumerate(osm) if i not in drop_osm] + \
+            [("city", i, c[0], c[1], c[2]) for i, c in enumerate(city)]
+    drawn = [d for d in drawn if d[4] is not None and not d[4].is_empty and d[4].area]
+    if len(drawn) < 2:
+        return city
+    geoms = [d[4] for d in drawn]
+    area = [g.area for g in geoms]
+    # 一次批次找出所有相交的「小 → 大」配對，比逐棟查快很多
+    # 外接矩形的重疊面積一定不小於外框的重疊面積：矩形重疊就不到門檻的（多半是共用牆面的鄰棟）先排除，省下大半交集運算
+    bx = shapely.bounds(geoms)
+    bigger: dict[int, list[int]] = defaultdict(list)
+    for a, b in shapely.STRtree(geoms).query(geoms, predicate="intersects").T.tolist():
+        if a == b or (area[b], -b) <= (area[a], -a):
+            continue
+        w = min(bx[a][2], bx[b][2]) - max(bx[a][0], bx[b][0])
+        h = min(bx[a][3], bx[b][3]) - max(bx[a][1], bx[b][1])
+        if w > 0 and h > 0 and w * h >= NESTED_SHARE * area[a]:
+            bigger[a].append(b)
+    kept: set[int] = set()
+    gone_city: set[int] = set()
+    for k in sorted(range(len(drawn)), key=lambda k: (-area[k], k)):  # 大的先決定
+        kind, i, uid, f, g = drawn[k]
+        nested = uid not in keep and any(
+            j in kept and not (f is not None and (drawn[j][3] is None or f > drawn[j][3] + TOWER_MARGIN))
+            and _inter_area(g, geoms[j]) / area[k] >= NESTED_SHARE
+            for j in bigger.get(k, ()))
+        if not nested:
+            kept.add(k)
+        elif kind == "osm":
+            drop_osm.add(i)
+        else:
+            gone_city.add(i)
+    return [c for i, c in enumerate(city) if i not in gone_city]

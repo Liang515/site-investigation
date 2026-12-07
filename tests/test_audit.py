@@ -126,3 +126,25 @@ def test_unknown_osm_inside_known_osm():
            ("osm:site", None, None, None, _sq(1e-3, 0, 40)), ("osm:shop", 2, None, None, _sq(1e-3, 0, 10))]
     _, drop = resolve_overlaps(osm, [], set(), set(), "臺北市建照")
     assert drop == {1}
+
+
+def test_nested_outline_not_drawn_twice():
+    # 小外框幾乎整個落在已畫的大外框裡、又沒有高出 TOWER_MARGIN 層以上：同一棟畫了兩次（內外圈），不畫小的
+    # OSM 大外框 4 層、裡面建物圖小外框 6 層 → 不畫建物圖
+    city, drop = resolve_overlaps([("osm:big", 4, None, None, _sq(0, 0, 60))], [("tc:in", 6, "臺中市建物圖", _sq(0, 0, 8))],
+                                  set(), set(), "臺北市建照")
+    assert city == [] and drop == set()
+    # 建物圖大外框裡的 OSM 小外框（同樓層）、建物圖自己重複的外框 → 都只畫大的
+    city, drop = resolve_overlaps([("osm:in", 6, None, None, _sq(5e-4, 0, 8))],
+                                  [("tp:big", 6, "臺北市建照套繪圖", _sq(5e-4, 0, 60)), ("tp:dup", 6, "臺北市建照套繪圖", _sq(5e-4, 0, 58))],
+                                  set(), set(), "臺北市建照")
+    assert [c[0] for c in city] == ["tp:big"] and drop == {0}
+    # 裡面的小外框高出 TOWER_MARGIN 層以上（塔樓）、大外框樓層未知、或是人工校正的：照畫
+    city, drop = resolve_overlaps([("osm:tower", 20, None, None, _sq(0, 0, 8)), ("osm:fix", 6, None, None, _sq(1e-3, 0, 8))],
+                                  [("tc:podium", 4, "臺中市建物圖", _sq(0, 0, 60)), ("tc:site", None, "臺中市建物圖", _sq(1e-3, 0, 60))],
+                                  set(), {"osm:fix"}, "臺北市建照")
+    assert [c[0] for c in city] == ["tc:podium", "tc:site"] and drop == set()
+    # 只有一部分重疊（< 80%）：兩個都畫
+    city, drop = resolve_overlaps([("osm:half", 6, None, None, _sq(2.5e-4, 0, 20))], [("tc:b", 6, "臺中市建物圖", _sq(0, 0, 60))],
+                                  set(), set(), "臺北市建照")
+    assert len(city) == 1 and drop == set()
