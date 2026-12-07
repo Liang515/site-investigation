@@ -482,3 +482,43 @@ def test_api_buildings_hover_names(monkeypatch):
     finally:
         server._has_table.cache_clear()
         server._has_column.cache_clear()
+
+
+def test_api_buildings_city_borrows_osm_name(monkeypatch):
+    """市府建物外框蓋掉沒樓層的有名稱 OSM 建物時，Hover 與建物卡片都借用該 OSM 名稱（但不借只佔一小角的小設施）。"""
+    import json
+
+    import shapely
+
+    big = shapely.to_wkb(shapely.box(121.501, 25.001, 121.502, 25.002))
+    osm_main = shapely.to_wkb(shapely.box(121.5011, 25.0011, 121.5019, 25.0019))
+    big2 = shapely.to_wkb(shapely.box(121.505, 25.005, 121.506, 25.006))
+    osm_tiny = shapely.to_wkb(shapely.box(121.5051, 25.0051, 121.5053, 25.0053))
+    con = duckdb.connect()
+    con.execute("""CREATE TABLE buildings (uid VARCHAR, floors_above INT, source VARCHAR,
+                   minlon DOUBLE, maxlon DOUBLE, minlat DOUBLE, maxlat DOUBLE, wkb BLOB, annex BOOLEAN)""")
+    con.execute("INSERT INTO buildings VALUES ('tp:1', 6, '臺北市建照套繪圖', 121.501, 121.502, 25.001, 25.002, ?, false)", [big])
+    con.execute("INSERT INTO buildings VALUES ('tp:2', 6, '臺北市建照套繪圖', 121.505, 121.506, 25.005, 25.006, ?, false)", [big2])
+    con.execute("""CREATE TABLE osm_buildings (uid VARCHAR, name VARCHAR, levels INT, trade_floors INT, permit_floors INT,
+                   curated_floors INT, curated_height DOUBLE, height DOUBLE,
+                   minlon DOUBLE, maxlon DOUBLE, minlat DOUBLE, maxlat DOUBLE, wkb BLOB)""")
+    con.execute("INSERT INTO osm_buildings VALUES ('osm:arena', '某場館', NULL, NULL, NULL, NULL, NULL, NULL, "
+                "121.5011, 121.5019, 25.0011, 25.0019, ?)", [osm_main])
+    con.execute("INSERT INTO osm_buildings VALUES ('osm:booth', '某小亭', NULL, NULL, NULL, NULL, NULL, NULL, "
+                "121.5051, 121.5053, 25.0051, 25.0053, ?)", [osm_tiny])
+    con.execute("CREATE TABLE addresses (county VARCHAR, town VARCHAR, base VARCHAR, lon DOUBLE, lat DOUBLE, bldg_uid VARCHAR)")
+    con.execute("CREATE TABLE door_osm (county VARCHAR, town VARCHAR, base VARCHAR, osm_uid VARCHAR)")
+    con.execute("CREATE TABLE door_trade (county VARCHAR, town VARCHAR, base VARCHAR, floors INT)")
+    con.execute("CREATE TABLE bldg_names (key VARCHAR, name VARCHAR, county VARCHAR, town VARCHAR, base VARCHAR, source VARCHAR, n INT)")
+    monkeypatch.setattr(server, "_cur", con.cursor)
+    server._has_table.cache_clear()
+    server._has_column.cache_clear()
+    try:
+        data = json.loads(api_buildings("121.50,25.00,121.51,25.01").body)
+        names = {f["properties"]["uid"]: f["properties"].get("name") for f in data["features"]}
+        assert names == {"tp:1": "某場館", "tp:2": None}
+        assert server._overlap_osm_name(con.cursor(), "tp:1") == "某場館"
+        assert server._overlap_osm_name(con.cursor(), "tp:2") is None
+    finally:
+        server._has_table.cache_clear()
+        server._has_column.cache_clear()

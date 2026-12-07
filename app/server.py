@@ -43,7 +43,7 @@ from sitefloor.lookup import (
     trade_records,
 )
 from sitefloor.models import MODEL_FLOORS, MODELS, REPLACED_PARTS
-from sitefloor.render import FLOOR_M, extrude_height, part_extent, resolve_overlaps
+from sitefloor.render import FLOOR_M, _inter_area, extrude_height, part_extent, resolve_overlaps
 from sitefloor.suggest import Suggester, split_base
 
 STATIC = Path(__file__).parent / "static"
@@ -715,9 +715,19 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
                 continue
         feats.append(_feature_json(len(feats), shapely.to_geojson(g), uid=u, floors=f,
                                    h=real_h.get(u) or extrude_height(f, h), name=name, src="osm"))
+    # 市府外框查不到名稱時，借重疊最多且有名稱的 OSM 建物（場館、校舍、機關常因 OSM 沒樓層而被市府外框蓋掉）
+    named_osm = [(o[3], o[4]) for o in osm if o[3] and o[4] is not None and o[4].area]
+    otree = shapely.STRtree([g for _, g in named_osm]) if named_osm else None
     for u, f, g in city:
+        cname = names.get(u)
+        if not cname and otree is not None and g.area:
+            hit = [(_inter_area(g, named_osm[int(j)][1]), int(j))
+                   for j in otree.query(g, predicate="intersects")]
+            best = max(hit, default=None)
+            if best and best[0] >= 0.3 * g.area and best[0] >= 0.5 * min(g.area, named_osm[best[1]][1].area):
+                cname = named_osm[best[1]][0]
         feats.append(_feature_json(len(feats), shapely.to_geojson(g), uid=u, floors=f,
-                                   h=f * FLOOR_M if f else None, name=names.get(u), src="city"))
+                                   h=f * FLOOR_M if f else None, name=cname, src="city"))
     # 沒有任何外框的門牌：有實價總樓層就畫成小方柱
     # 門牌所在的 OSM 建物已經有樓層（會畫出來）才不畫方柱；樓層未知的 OSM 外框裡仍畫方柱
     in_osm = """AND NOT EXISTS (SELECT 1 FROM door_osm o JOIN osm_buildings ob ON ob.uid = o.osm_uid
@@ -970,6 +980,29 @@ def _overlap_city_name(cur, uid: str) -> str | None:
     return None
 
 
+def _overlap_osm_name(cur, uid: str) -> str | None:
+    """市府建物外框查不到名稱時，借重疊最多且有名稱的 OSM 建物（和地圖 Hover 同一規則）。"""
+    import shapely
+
+    r = cur.execute("""SELECT wkb, minlon, maxlon, minlat, maxlat FROM buildings
+                       WHERE uid = ? AND wkb IS NOT NULL""", [uid]).fetchone()
+    if not r:
+        return None
+    g = shapely.from_wkb(r[0])
+    if not g.area:
+        return None
+    best: tuple[float, str] | None = None
+    for oname, w in cur.execute("""SELECT name, wkb FROM osm_buildings
+                                   WHERE coalesce(name, '') <> '' AND wkb IS NOT NULL
+                                     AND maxlon >= ? AND minlon <= ? AND maxlat >= ? AND minlat <= ?""", r[1:]).fetchall():
+        og = shapely.from_wkb(w)
+        a = _inter_area(g, og) if og.area else 0
+        if a and a >= 0.3 * g.area and a >= 0.5 * min(g.area, og.area):
+            if best is None or a > best[0]:
+                best = (a, oname)
+    return best[1] if best else None
+
+
 def _osm_building(uid: str, risk: bool = True) -> dict:
     cur = _cur()
     osm_tbl = "osm_meta" if _has_table("osm_meta") else "osm_buildings"
@@ -1085,6 +1118,8 @@ def _building(uid: str, risk: bool = True) -> dict:
             permit_doors = [(out["county"], bp["town"], bp["base"], out.get("lon"))]
     name = (_project_name(cur, out.get("county"), door_rows[0][1], [b for _, _, b, _ in door_rows])
             if door_rows else None)
+    if not name and _has_table("osm_buildings"):
+        name = _overlap_osm_name(cur, uid)
     out.update(addresses=addrs, n_units=n, name=name)
     if is_annex:
         out["note"] = (f"同一張建照拆出來的附屬小外框；套繪圖記的 {out['floors_above']} 層是整張建照的最高樓層，"
