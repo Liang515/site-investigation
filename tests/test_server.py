@@ -475,6 +475,10 @@ def test_api_buildings_hover_names(monkeypatch):
                     "levels = 20, wkb = ?", [sq])
         data = json.loads(api_buildings("121.50,25.00,121.51,25.01").body)
         assert {f["properties"]["uid"]: f["properties"].get("name") for f in data["features"]} == {"osm:w1": "預售名"}
+        # 點開卡片也一樣借得到
+        assert server._overlap_city_name(con.cursor(), "osm:w1") == "預售名"
+        con.execute("DELETE FROM bldg_names")
+        assert server._overlap_city_name(con.cursor(), "osm:w1") is None
     finally:
         server._has_table.cache_clear()
         server._has_column.cache_clear()

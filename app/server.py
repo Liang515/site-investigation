@@ -936,6 +936,37 @@ def _osm_part(uid: str, risk: bool = True) -> dict:
     return out
 
 
+def _overlap_city_name(cur, uid: str) -> str | None:
+    """OSM 建物自己的門牌查不到名稱時，借重疊最多、且有名稱的市府外框（和地圖 Hover 同一規則）。
+    建案名稱常掛在被 OSM 蓋掉的那棟的門牌上（例：預售建案的代表門牌）。"""
+    import shapely
+
+    r = cur.execute("""SELECT wkb, minlon, maxlon, minlat, maxlat FROM osm_buildings
+                       WHERE uid = ? AND wkb IS NOT NULL""", [uid]).fetchone()
+    if not r:
+        return None
+    g = shapely.from_wkb(r[0])
+    if not g.area:
+        return None
+    cands = []
+    for cu, w in cur.execute("""SELECT uid, wkb FROM buildings WHERE wkb IS NOT NULL
+                               AND maxlon >= ? AND minlon <= ? AND maxlat >= ? AND minlat <= ?""", r[1:]).fetchall():
+        cg = shapely.from_wkb(w)
+        a = shapely.intersection(g, cg).area if cg.area else 0
+        if a and a >= 0.5 * min(g.area, cg.area):
+            cands.append((a, cu))
+    for _, cu in sorted(cands, reverse=True):
+        doors = cur.execute("SELECT DISTINCT county, town, base FROM addresses WHERE list_contains(?, bldg_uid)",
+                            [_door_uids(cu)]).fetchall()
+        by_town: dict[tuple, list[str]] = defaultdict(list)
+        for county, town, base in doors:
+            by_town[(county, town)].append(base)
+        for (county, town), bases in by_town.items():
+            if name := _project_name(cur, county, town, bases):
+                return name
+    return None
+
+
 def _osm_building(uid: str, risk: bool = True) -> dict:
     cur = _cur()
     osm_tbl = "osm_meta" if _has_table("osm_meta") else "osm_buildings"
@@ -959,6 +990,8 @@ def _osm_building(uid: str, risk: bool = True) -> dict:
             name = _project_name(cur, county, door_rows[0][1], bases)
         elif (alias := _project_name(cur, county, door_rows[0][1], bases, alias_only=True)) and alias not in name:
             name = f"{alias}（{name}）"
+    if not name and _has_table("buildings"):
+        name = _overlap_city_name(cur, uid)
     below = year = None
     if cf is not None:  # 人工校正的地下樓層、竣工年
         below, year = cur.execute(
