@@ -47,6 +47,7 @@ TABLES = {
     "same_bldg": (None, "base, county, town"),
     "trade_pts": (None, "county, gy, gx"),
     "roads": (None, "county, town, road"),
+    "road_pts": (None, "county, town, road"),
     "pick_towns": (None, "county, n DESC"),
     "pillars": (None, "floor(lat / 0.02), floor(lon / 0.02), lat, lon"),
     "bldg_names": (None, "key"),

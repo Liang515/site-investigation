@@ -85,7 +85,7 @@ uv run pytest -q
 | 臺中市 | 77 萬 | 20.6% | 38.6% | 98.6%（建物圖） |
 | 其他 14 縣市（有門牌點位） | 383 萬 | 7–25% | 18–41% | 同左 |
 | 全部 17 縣市 | 532 萬 | 21.0% | 36.2% | 45.1% |
-| 基隆、南投、嘉義市、宜蘭、連江 | 沒有門牌點位 | 只能查實價有成交的門牌（無地圖定位） | | |
+| 基隆、南投、嘉義市、宜蘭、連江 | 沒有門牌點位 | 只能查實價有成交的門牌（地圖只移到同區同名道路的概略位置） | | |
 
 全國實價登錄：季檔放 `data/raw/plvr/seasons/<101S4…>.zip`、本期檔放 `data/raw/plvr/*.zip`，然後
 `uv run python -m sitefloor.trades plvr && uv run python -m sitefloor.derive && uv run python -m sitefloor.coverage`。

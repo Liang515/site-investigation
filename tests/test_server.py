@@ -522,3 +522,21 @@ def test_api_buildings_city_borrows_osm_name(monkeypatch):
     finally:
         server._has_table.cache_clear()
         server._has_column.cache_clear()
+
+
+def test_lookup_road_point_fallback(monkeypatch):
+    """沒有門牌座標時回傳同區同名道路的概略位置（巷弄、號去掉）；別區同名道路、沒有 road_pts 表都回 None。"""
+    con = duckdb.connect()
+    monkeypatch.setattr(server, "_cur", con.cursor)
+    server._has_table.cache_clear()
+    r = {"county": "某縣", "town": "甲鄉", "normalized": "某縣甲鄉某路12巷3號"}
+    try:
+        assert server._road_point(r) is None  # 舊部署沒有 road_pts 表
+        con.execute("CREATE TABLE road_pts (county VARCHAR, town VARCHAR, road VARCHAR, lon FLOAT, lat FLOAT)")
+        con.execute("INSERT INTO road_pts VALUES ('某縣', '甲鄉', '某路', 120.5, 23.5), ('某縣', '乙鄉', '別路', 121, 24)")
+        server._has_table.cache_clear()
+        assert server._road_point(r) == {"lon": 120.5, "lat": 23.5, "road": "某路"}
+        assert server._road_point({**r, "normalized": "某縣甲鄉別路1號"}) is None
+        assert server._road_point({**r, "town": None}) is None
+    finally:
+        server._has_table.cache_clear()

@@ -515,6 +515,7 @@ def api_lookup(q: str, via: str | None = None, bg: BackgroundTasks = None):
     except HTTPException:
         bldg = None
     r["building"] = bldg
+    r["approx"] = _road_point(r) if r.get("lon") is None else None
     if not r.get("name"):
         tw = r.get("town") or ""
         norm = (r.get("normalized") or "").removeprefix(r.get("county") or "").removeprefix(tw)
@@ -523,6 +524,20 @@ def api_lookup(q: str, via: str | None = None, bg: BackgroundTasks = None):
             bases += [a.removeprefix(tw) for a in bldg["addresses"] if a.startswith(tw)]
         r["name"] = _project_name(cur, r.get("county"), tw or None, list(dict.fromkeys(bases))) or (bldg.get("name") if bldg else None)
     return r
+
+
+def _road_point(r: dict) -> dict | None:
+    """沒有門牌座標時，同區同名道路的概略位置（road_pts 表，sitefloor/road_pts.py），給地圖移過去用；找不到回 None。"""
+    county, town = r.get("county"), r.get("town")
+    if not county or not town or not _has_table("road_pts"):
+        return None
+    base = (r.get("normalized") or "").removeprefix(county).removeprefix(town)
+    p = split_base(base)
+    if not p:
+        return None
+    row = _cur().execute("SELECT lon, lat FROM road_pts WHERE county = ? AND town = ? AND road = ? LIMIT 1",
+                         [county, town, p[0]]).fetchone()
+    return {"lon": round(float(row[0]), 6), "lat": round(float(row[1]), 6), "road": p[0]} if row else None
 
 
 @lru_cache(maxsize=1)

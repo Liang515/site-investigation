@@ -17,6 +17,7 @@ def test_rebuild_steps():
     assert got[0] == "curated" and "osm" in got and "names" not in got and got[-1] == "export"  # osm 會一起建名稱表
     assert "smoke" not in got  # deploy.sh 會跑部署前檢查
     assert rs(["sitefloor/osm.py"]) == []  # 其他建庫程式：等每週更新重建
+    assert rs(["sitefloor/road_pts.py"]) == ["road_pts", "export"]  # 路段概略位置：便宜，直接重建
 
 
 def _setup(monkeypatch, tmp_path, now="c2", files=None):

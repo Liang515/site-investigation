@@ -1467,7 +1467,10 @@ async function doLookup(q, via) {
   if (!resp.ok) { await showError(resp, seq); return; }
   const r = await resp.json();
   if (seq !== resultSeq) return;
-  const noCoord = r.lon == null && r.county && r.confidence !== "無" && r.confidence !== "待確認"
+  // 沒有門牌座標時，地圖改移到同區同名道路的概略位置（r.approx），不插圖釘
+  const noCoord = r.lon == null && r.approx
+    ? `<div class="note">這個門牌沒有座標資料，地圖先移到${esc(r.town || "")}${esc(r.approx.road)}一帶（概略位置，不是門牌所在）。</div>`
+    : r.lon == null && r.county && r.confidence !== "無" && r.confidence !== "待確認"
     ? `<div class="note">${esc(r.county)}沒有開放門牌座標資料，地圖無法定位到這個門牌（樓層資料來自實價登錄）。</div>` : "";
   const uid = r.osm_uid || r.bldg_uid;
   const bldg = r.building !== undefined ? r.building
@@ -1480,6 +1483,10 @@ async function doLookup(q, via) {
     const view = { ...viewOf(r, bldg), padding: mapPadding() };
     const near = savedView && Math.hypot(savedView.center[0] - view.center[0], savedView.center[1] - view.center[1]) < 0.005;
     if (via === "init") { if (!near) map.jumpTo(view); }
+    else map.flyTo(view);
+  } else if (r.approx) {
+    const view = { center: [r.approx.lon, r.approx.lat], zoom: focusZoom(16), pitch: focusPitch(), padding: mapPadding() };
+    if (via === "init") map.jumpTo(view);
     else map.flyTo(view);
   }
   select(uid);

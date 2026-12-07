@@ -5,7 +5,7 @@
 - 和上次部署的 commit（data/state/deployed.json）比對，沒有新 commit 就什麼都不做
 - 最新的 commit 推上來滿 QUIET_S 秒、期間沒有更新的 commit 才部署：連續 push 時合併成一次部署
   （Vercel 每次部署都會用掉一些 CPU 時間額度；--force 不等）
-- 依改到的檔案決定要重建什麼（rebuild_steps）；改到 risk 程式會重跑 risk；改到其他建庫程式時只部署程式，資料等每週更新重建
+- 依改到的檔案決定要重建什麼（rebuild_steps）；改到 risk、road_pts 程式會重跑該步驟；改到其他建庫程式時只部署程式，資料等每週更新重建
 - 部署失敗只通知一次（同一個 commit 不重試）；修好再 push 新 commit 就會重新部署
 - 和每週更新共用一把鎖（pipeline_lock），不會同時寫資料庫
 
@@ -32,6 +32,7 @@ NAMES_FILES = {"sitefloor/names.py", "curated/building_names.csv"}
 STATS_FILES = {"sitefloor/stats.py"}
 RISK_FILES = {"sitefloor/risk.py", "sitefloor/factory.py"}  # 重跑約 1.5 分鐘；stats 用到 door_risk
 EXPORT_FILES = {"sitefloor/export.py"}
+ROAD_PTS_FILES = {"sitefloor/road_pts.py"}  # 約 40 秒；只用到 OSM 道路與行政區界
 QUIET_S = 30 * 60  # 最新 commit 至少這麼久沒有新的 commit 才部署
 
 
@@ -105,6 +106,8 @@ def rebuild_steps(files: list[str] | None) -> list[str]:
             steps |= {"risk", "stats"}
         elif f in STATS_FILES:
             steps.add("stats")
+        elif f in ROAD_PTS_FILES:
+            steps.add("road_pts")
         elif f in EXPORT_FILES:
             steps.add("export")
     if "osm" in steps:
