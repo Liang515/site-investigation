@@ -313,6 +313,11 @@
   /* ── 全幅地圖與浮動控制項（圖層 Popover、2D/3D、縮放提示、樓層圖例、Hover 預覽、更多選單） ── */
   #mapWrap { position: absolute; inset: 0; background: var(--bg); }
   #map { height: 100%; width: 100%; position: relative; background: var(--bg); }
+  /* 地圖無法顯示的提示：桌機避開左側浮動搜尋卡（--dock-w），手機地圖在搜尋列下方，照常置中 */
+  .map-msg { position: absolute; inset: 0; z-index: 8; display: flex; align-items: center; justify-content: center;
+    padding: 24px 24px 24px calc(var(--dock-w) + 38px); background: var(--bg); }
+  .map-msg > div { max-width: 440px; color: var(--muted); font-size: 14px; line-height: 1.7; }
+  .map-msg b { color: var(--ink); }
   .map-tools { position: absolute; top: 14px; left: calc(var(--dock-w) + 26px); z-index: 6; display: flex; gap: 6px; flex-wrap: wrap; }
   .mbtn { font: inherit; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px;
     padding: 0 11px; min-block-size: 36px; border-radius: 9px; border: 1px solid var(--line);
@@ -393,6 +398,7 @@
     .mbtn, .icon-btn, .ex { min-block-size: 36px; }
   }
   @media (max-width: 760px) {
+    .map-msg { padding: 24px; }
     html, body { height: auto; }
     /* 手機：頂部精簡導覽 → 置頂搜尋列 → 滿版地圖（有結果時縮至上半） → 詳情卡片 */
     #app { display: flex; flex-direction: column; height: auto; min-height: 100svh; overflow: visible; }
@@ -608,10 +614,10 @@ const NOOP = new Proxy(function () {}, { get: (t, k) => k === Symbol.toPrimitive
 if (!MAP_OK) {
   document.getElementById("mapTools").hidden = true;
   document.getElementById("mapLegend").hidden = true;
-  document.getElementById("map").innerHTML = `<div style="padding:24px;max-width:460px;color:var(--muted);font-size:14px;line-height:1.7">
-    <b style="color:var(--ink)">這個瀏覽器無法顯示 3D 地圖</b><br>
+  document.getElementById("map").innerHTML = `<div class="map-msg"><div>
+    <b>這個瀏覽器無法顯示 3D 地圖</b><br>
     地圖需要 WebGL。請確認瀏覽器設定裡的「硬體加速」已開啟，或改用最新版 Chrome、Edge、Safari。<br>
-    查詢功能不受影響，可以照常使用。</div>`;
+    查詢功能不受影響，可以照常使用。</div></div>`;
 }
 
 // ── 災害潛勢圖層（/api/hazards）：顏色依等級（rank）由淺到深，附多階色階說明 ──
@@ -853,9 +859,9 @@ function showGLLost() {
   if (document.getElementById("gllost")) return;
   const box = document.createElement("div");
   box.id = "gllost";
-  box.style.cssText = "position:absolute;inset:0;z-index:8;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--bg)";
-  box.innerHTML = `<div style="max-width:440px;color:var(--muted);font-size:14px;line-height:1.7">
-    <b style="color:var(--ink)">瀏覽器的 3D 繪圖（WebGL）一直失效，地圖無法顯示</b><br>
+  box.className = "map-msg";
+  box.innerHTML = `<div>
+    <b>瀏覽器的 3D 繪圖（WebGL）一直失效，地圖無法顯示</b><br>
     請更新到最新版瀏覽器（Safari：系統設定 → 一般 → 軟體更新），或改用 Chrome。<br>
     查詢功能不受影響，可以照常使用。</div>`;
   document.getElementById("map").appendChild(box);
