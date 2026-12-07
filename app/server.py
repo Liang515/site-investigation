@@ -527,17 +527,24 @@ def api_lookup(q: str, via: str | None = None, bg: BackgroundTasks = None):
 
 
 def _road_point(r: dict) -> dict | None:
-    """沒有門牌座標時，同區同名道路的概略位置（road_pts 表，sitefloor/road_pts.py），給地圖移過去用；找不到回 None。"""
+    """沒有門牌座標時的概略位置（road_pts 表，sitefloor/road_pts.py），給地圖移過去用：
+    同區同名道路的點；路名對不到時退到鄉鎮（road 為 None），取該區所有路段點的中位數，
+    比行政區幾何中心更靠近市區（山地鄉的幾何中心常落在山裡）。都找不到回 None。"""
     county, town = r.get("county"), r.get("town")
     if not county or not town or not _has_table("road_pts"):
         return None
     base = (r.get("normalized") or "").removeprefix(county).removeprefix(town)
     p = split_base(base)
-    if not p:
-        return None
-    row = _cur().execute("SELECT lon, lat FROM road_pts WHERE county = ? AND town = ? AND road = ? LIMIT 1",
-                         [county, town, p[0]]).fetchone()
-    return {"lon": round(float(row[0]), 6), "lat": round(float(row[1]), 6), "road": p[0]} if row else None
+    cur = _cur()
+    row = cur.execute("SELECT lon, lat FROM road_pts WHERE county = ? AND town = ? AND road = ? LIMIT 1",
+                      [county, town, p[0]]).fetchone() if p else None
+    road = p[0] if row else None
+    if not row:
+        row = cur.execute("SELECT median(lon), median(lat) FROM road_pts WHERE county = ? AND town = ?",
+                          [county, town]).fetchone()
+        if not row or row[0] is None:
+            return None
+    return {"lon": round(float(row[0]), 6), "lat": round(float(row[1]), 6), "road": road}
 
 
 @lru_cache(maxsize=1)

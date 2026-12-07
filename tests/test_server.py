@@ -536,7 +536,11 @@ def test_lookup_road_point_fallback(monkeypatch):
         con.execute("INSERT INTO road_pts VALUES ('某縣', '甲鄉', '某路', 120.5, 23.5), ('某縣', '乙鄉', '別路', 121, 24)")
         server._has_table.cache_clear()
         assert server._road_point(r) == {"lon": 120.5, "lat": 23.5, "road": "某路"}
-        assert server._road_point({**r, "normalized": "某縣甲鄉別路1號"}) is None
+        # 路名對不到（別區的路、不規則門牌）：退到鄉鎮，取該區路段點的中位數
+        con.execute("INSERT INTO road_pts VALUES ('某縣', '甲鄉', '新路', 120.75, 23.75), ('某縣', '甲鄉', '遠路', 122, 25)")
+        assert server._road_point({**r, "normalized": "某縣甲鄉別路1號"}) == {"lon": 120.75, "lat": 23.75, "road": None}
+        assert server._road_point({**r, "normalized": "某縣甲鄉某地號"})["road"] is None
+        assert server._road_point({**r, "town": "沒有路的鄉"}) is None
         assert server._road_point({**r, "town": None}) is None
     finally:
         server._has_table.cache_clear()
