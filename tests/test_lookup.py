@@ -174,3 +174,81 @@ def test_landmark_floors_override_estimates(monkeypatch):
     lookup._landmark_floors(df)
     assert df.floors_above.tolist() == [None, 47, 10, 12]
     assert df.source.tolist()[:2] == [None, "地標資料"] and df.confidence.tolist() == ["無", "中", "高", "中"]
+
+
+def test_osm_btype_parsing():
+    from sitefloor.lookup import osm_btype
+
+    assert osm_btype("office") == "辦公大樓"
+    assert osm_btype(" University ") == "學校"
+    assert osm_btype("yes;office") == "辦公大樓"
+    assert osm_btype("hotel;yes") == "旅館／飯店"
+    assert osm_btype("yes") is None
+    assert osm_btype("roof;yes") is None
+    assert osm_btype(None) is None
+    assert osm_btype(float("nan")) is None
+
+
+def test_resolve_btype_fallback_priority():
+    from sitefloor.lookup import _resolve
+
+    base = {"county_q": "臺北市", "town_q": "中山區", "base": "測試路100號", "lvl": 2, "n_town": 1,
+            "county": "臺北市", "town": "中山區", "mrank": 0}
+    # 1. 無實價、建照無型態、OSM 為泛稱 yes → None
+    got = _resolve(_Row(**base, p_floors=20, p_source="臺北市使用執照", p_no="110使字第0001號", p_exact=True,
+                        o_btype="yes"), {"臺北市"})
+    assert got["btype"] is None and got["btype_source"] is None
+    # 2. 同棟實價一致且樓層吻合 → 採同棟實價
+    got = _resolve(_Row(**base, s_floors=12, s_n=3, s_spread=0, s_btype="住宅大樓(11層含以上有電梯)",
+                        o_btype="apartments"), {"臺北市"})
+    assert (got["btype"], got["btype_source"]) == ("住宅大樓(11層含以上有電梯)", "同棟實價")
+    # 3. 人工校正為 20 層，但同棟表殘留舊 3 層透天 → 樓層不符不套舊型態，退回 OSM
+    got = _resolve(_Row(**base, c_floors=20, c_source="實勘",
+                        s_floors=3, s_n=2, s_spread=0, s_btype="透天厝", o_btype="office"), {"臺北市"})
+    assert (got["btype"], got["btype_source"]) == ("辦公大樓", "OSM")
+    # 4. 同棟型態若是店面／套房／其他，或同棟樓層不一致 → 略過，退回 OSM
+    got = _resolve(_Row(**base, s_floors=12, s_n=2, s_spread=0, s_btype="店面(店鋪)", o_btype="commercial"), {"臺北市"})
+    assert (got["btype"], got["btype_source"]) == ("商業／商場", "OSM")
+    got = _resolve(_Row(**base, s_floors=12, s_n=2, s_spread=4, s_btype="住宅大樓(11層含以上有電梯)", o_btype="office"), {"臺北市"})
+    assert (got["btype"], got["btype_source"]) == ("辦公大樓", "OSM")
+    # 5. OSM 同棟（same_osm）備援
+    got = _resolve(_Row(**base, so_floors=15, so_n=4, so_spread=0, so_btype="辦公商業大樓", o_btype="yes"), {"臺北市"})
+    assert (got["btype"], got["btype_source"]) == ("辦公商業大樓", "同棟實價")
+    # 6. 本門牌實價只有「其他」時，優先取同棟或 OSM 具體型態；都沒有才保留「其他」
+    got = _resolve(_Row(**base, tlvl=2, t_floors=12, t_nfloors=1, t_source="實價登錄", t_btype="其他",
+                        o_btype="office"), {"臺北市"})
+    assert (got["btype"], got["btype_source"]) == ("辦公大樓", "OSM")
+    got = _resolve(_Row(**base, tlvl=2, t_floors=12, t_nfloors=1, t_source="實價登錄", t_btype="其他",
+                        o_btype="yes"), {"臺北市"})
+    assert (got["btype"], got["btype_source"]) == ("其他", "實價登錄")
+
+
+def test_btype_mode_sql():
+    import duckdb
+
+    from sitefloor.derive import btype_mode_sql
+
+    con = duckdb.connect()
+    con.execute("CREATE TABLE t (g INT, btype VARCHAR)")
+    con.execute("""INSERT INTO t VALUES
+        (1, '店面(店鋪)'), (1, '店面(店鋪)'), (1, '住宅大樓(11層含以上有電梯)'),
+        (2, '其他'), (2, '其他'), (2, '店面(店鋪)'),
+        (3, '其他'), (3, '其他')""")
+    got = dict(con.execute(f"SELECT g, {btype_mode_sql()} FROM t GROUP BY g").fetchall())
+    assert got == {1: "住宅大樓(11層含以上有電梯)", 2: "店面(店鋪)", 3: "其他"}
+
+
+def test_lookup_not_found_no_crash():
+    """查無此門牌時 lookup_many 不應因缺 source／floors_above／btype 欄位而拋 AttributeError。"""
+    import duckdb
+
+    from sitefloor.db import SCHEMA
+    from sitefloor.derive import SQL as DERIVE_SQL
+    from sitefloor.lookup import lookup
+
+    con = duckdb.connect()
+    con.execute(SCHEMA)
+    con.execute(DERIVE_SQL)
+    got = lookup(con, "臺北市中正區不存在路999號", covered={"臺北市"})
+    assert got["confidence"] == "無" and got["note"] == "查無此門牌"
+    assert got["btype"] is None and got["btype_source"] is None

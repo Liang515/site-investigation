@@ -39,6 +39,7 @@ from sitefloor.lookup import (
     building_risk,
     lookup,
     lookup_many,
+    osm_btype,
     trade_records,
 )
 from sitefloor.models import MODEL_FLOORS, MODELS, REPLACED_PARTS
@@ -784,22 +785,6 @@ def _building_doors(uid: str, lon, lat, *, uids: list[str] | None = None) -> tup
 
 _LOCATION_RISK = (*RISK_HAZARDS, "fire_station", "fire_station_m", "hydrant_m", "hydrants_100m")
 
-# OSM building 標籤 → 中文建物型態（僅在實價登錄與建物圖都沒有型態時當備援；yes 等泛稱不填）
-_OSM_BTYPE = {
-    "apartments": "集合住宅",
-    "house": "透天／住宅", "detached": "透天／住宅", "terrace": "連棟住宅", "semidetached_house": "雙併住宅",
-    "residential": "住宅", "dormitory": "宿舍",
-    "school": "學校", "university": "學校", "college": "學校", "kindergarten": "學校",
-    "hospital": "醫院／醫療", "clinic": "醫院／醫療",
-    "hotel": "旅館／飯店", "office": "辦公大樓",
-    "commercial": "商業／商場", "retail": "商業／商場", "supermarket": "商業／商場",
-    "industrial": "工廠／倉庫", "warehouse": "工廠／倉庫", "factory": "工廠／倉庫",
-    "temple": "宗教建築", "church": "宗教建築", "shrine": "宗教建築", "chapel": "宗教建築", "religious": "宗教建築",
-    "stadium": "體育場館", "sports_hall": "體育場館", "sports_centre": "體育場館", "grandstand": "體育場館",
-    "public": "公共建築", "civic": "公共建築", "government": "公共建築", "library": "公共建築", "museum": "公共建築",
-    "train_station": "車站／交通設施", "transportation": "車站／交通設施",
-}
-
 
 def _tp_build_permit(cur, permit_no: str | None) -> dict | None:
     """用臺北建照套繪圖的建照號（permit_no）查對應的使用執照（tp_build_permits）。"""
@@ -819,11 +804,17 @@ def _tp_build_permit(cur, permit_no: str | None) -> dict | None:
 def _merge_attrs(out: dict, attrs: dict, *, keep_permit: bool = False) -> None:
     """棟內門牌的實價登錄／使照蓋過建物圖的構造、型態、年份、地下樓層（和查地址同優先序）；人工校正的不動。
     keep_permit：建照號已精確對到本棟使照時，不被同址其他較新使照的地下樓層／竣工年蓋掉。"""
+    attrs = dict(attrs)
     if out.get("year") is not None and (out.get("source") == "人工校正" or out.get("year_kind") == "竣工年（人工校正）"
                                         or (keep_permit and attrs.get("year_kind") == "竣工年（使照）")):
-        attrs = {k: v for k, v in attrs.items() if k not in ("year", "year_kind")}
+        attrs.pop("year", None)
+        attrs.pop("year_kind", None)
     if out.get("floors_below") is not None and (out.get("source") == "人工校正" or keep_permit):
         attrs.pop("floors_below", None)
+    # 實價只有無資訊的「其他」時，不蓋掉 OSM 或建物圖已有的具體型態
+    if attrs.get("btype") == "其他" and out.get("btype") and out.get("btype") != "其他":
+        attrs.pop("btype", None)
+        attrs.pop("btype_source", None)
     out.update(attrs)
 
 
@@ -921,7 +912,7 @@ def _osm_building(uid: str, risk: bool = True) -> dict:
         if cur.execute("SELECT count(*) FROM osm_parts WHERE uid = ?", [uid]).fetchone()[0]:
             return _osm_part(uid, risk)
         raise HTTPException(404)
-    u, name, osm_btype, levels, tf, h, lon, lat, cf, pf = r
+    u, name, osm_btype_raw, levels, tf, h, lon, lat, cf, pf = r
     door_rows = cur.execute(
         "SELECT county, town, base, count(*) OVER () FROM door_osm WHERE osm_uid = ? ORDER BY 2, 3 LIMIT 30",
         [uid]).fetchall()
@@ -951,8 +942,9 @@ def _osm_building(uid: str, risk: bool = True) -> dict:
         note.append(f"OSM 標 {levels} 層、實價登錄 {tf} 層，採實價登錄")
     if h is not None:
         note.append(f"OSM 標高 {h:g} m（地圖高度統一用 樓層×3.2m）")
+    ob = osm_btype(osm_btype_raw)
     out = {"uid": u, "source": src, "floors_above": known_floors, "floors_below": below,
-           "structure": None, "btype": _OSM_BTYPE.get(osm_btype), "year": year,
+           "structure": None, "btype": ob, "btype_source": "OSM" if ob else None, "year": year,
            "year_kind": "竣工年（人工校正）" if year is not None else None, "lon": lon, "lat": lat, "addresses": addrs, "n_units": n,
            "note": "；".join(note), "osm": True, "county": county, "name": name}
     # 有手工模型的地標：外型與高度是照實物畫的，不拿附近門牌的推估樓層蓋上去（地圖 Hover 也是顯示樓層未知）
@@ -999,6 +991,7 @@ def _building(uid: str, risk: bool = True) -> dict:
     addrs = [t + b for _, t, b, _ in door_rows]
     n = int(door_rows[0][3]) if door_rows else 0
     out = {k: (None if isinstance(v, float) and math.isnan(v) else v) for k, v in zip(_BLDG_COLS, row)}
+    out["btype_source"] = "建物圖資" if out.get("btype") else None
     if out.get("year") is None:
         out["year_kind"] = None
     # 臺北建照套繪圖以建照號精確對應使用執照（補上地下樓層、竣工年、用途、逐層用途、使用分區與無門牌建物的使照門牌）

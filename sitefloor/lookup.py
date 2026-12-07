@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 from sitefloor import firecode, landmarks, names, stats
 from sitefloor.address import parse
-from sitefloor.derive import DOOR_RE, NEAR_GRID
+from sitefloor.derive import BTYPE_UNIT_SKIP, DOOR_RE, NEAR_GRID, btype_mode_sql
 from sitefloor.models import MODEL_FLOORS, MODELS
 
 LEVEL_NAME = {1: "完整地址（含樓層）", 2: "門牌號", 3: "主號推估"}
@@ -169,6 +169,33 @@ TP_PERMIT_SOURCE = "臺北市建照"
 
 _KMATCH = """(k.county = '' OR {t}.county = k.county) AND (k.town = '' OR {t}.town = k.town)"""
 
+# OSM building 標籤 → 中文建物型態（僅在實價登錄與建物圖都沒有型態時當備援；yes 等泛稱不填）
+OSM_BTYPE = {
+    "apartments": "集合住宅",
+    "house": "透天／住宅", "detached": "透天／住宅", "terrace": "連棟住宅", "semidetached_house": "雙併住宅",
+    "residential": "住宅", "dormitory": "宿舍",
+    "school": "學校", "university": "學校", "college": "學校", "kindergarten": "學校",
+    "hospital": "醫院／醫療", "clinic": "醫院／醫療",
+    "hotel": "旅館／飯店", "office": "辦公大樓",
+    "commercial": "商業／商場", "retail": "商業／商場", "supermarket": "商業／商場",
+    "industrial": "工廠／倉庫", "warehouse": "工廠／倉庫", "factory": "工廠／倉庫",
+    "temple": "宗教建築", "church": "宗教建築", "shrine": "宗教建築", "chapel": "宗教建築", "religious": "宗教建築",
+    "stadium": "體育場館", "sports_hall": "體育場館", "sports_centre": "體育場館", "grandstand": "體育場館",
+    "public": "公共建築", "civic": "公共建築", "government": "公共建築", "library": "公共建築", "museum": "公共建築",
+    "train_station": "車站／交通設施", "transportation": "車站／交通設施",
+}
+
+
+def osm_btype(raw) -> str | None:
+    """解析 OSM building 標籤（容忍大小寫、空白、分號多值如 yes;office）；泛稱或未知回 None。"""
+    if _na(raw):
+        return None
+    for part in str(raw).lower().split(";"):
+        if v := OSM_BTYPE.get(part.strip()):
+            return v
+    return None
+
+
 # OSM：門牌落在哪棟 OSM 建物（osm.py 預先算好）；之號沒有點位時退回主號
 # 門牌與主號拆成兩列再用等值 join，讓 DuckDB 可以用 Parquet 統計值跳過不相關的區塊
 _OSM_SQL_TMPL = f"""
@@ -176,7 +203,7 @@ WITH k AS (
     SELECT idx, county, town, base AS b, 0 AS pri FROM q
     UNION ALL SELECT idx, county, town, base_main, 1 FROM q WHERE base_main <> base
 )
-SELECT k.idx, b.uid AS osm_uid, b.levels AS o_floors, b.name AS o_name
+SELECT k.idx, b.uid AS osm_uid, b.levels AS o_floors, b.name AS o_name, b.building AS o_btype
 FROM k JOIN door_osm o ON o.base = k.b AND {_KMATCH.format(t="o")}
 JOIN {{tbl}} b ON b.uid = o.osm_uid
 QUALIFY row_number() OVER (PARTITION BY k.idx ORDER BY k.pri, (b.levels IS NULL)) = 1
@@ -233,7 +260,7 @@ def _optional(con: duckdb.DuckDBPyConnection, sql: str, cols: list[str]) -> pd.D
 COLUMNS = {
     "input": "輸入地址", "normalized": "標準化地址", "county": "縣市", "town": "鄉鎮市區",
     "floors_above": "地上樓層", "floors_below": "地下樓層", "unit_floor": "所在樓層",
-    "structure": "構造", "btype": "建物型態", "year": "年份", "year_kind": "年份類型",
+    "structure": "構造", "btype": "建物型態", "btype_source": "型態來源", "year": "年份", "year_kind": "年份類型",
     "source": "資料來源", "level": "比對方式", "confidence": "信心", "note": "說明",
     "t_n": "實價筆數", "lon": "經度", "lat": "緯度",
     # 建物風險資訊（sitefloor/risk.py）
@@ -252,7 +279,7 @@ COLUMNS = {
 }
 RISK_HAZARDS = ["flood500", "flood650", "liquefaction", "fault", "landslide", "debris"]
 NOT_IN_ZONE, NO_MAP = "未在範圍內", "此區無圖資"
-_CLEAR_ON_AMBIGUOUS = ["town", "bldg_uid", "floors_above", "floors_below", "structure", "btype",
+_CLEAR_ON_AMBIGUOUS = ["town", "bldg_uid", "floors_above", "floors_below", "structure", "btype", "btype_source",
                        "year", "year_kind", "source", "lon", "lat", "t_n", "osm_uid"]
 
 
@@ -287,6 +314,33 @@ def _na(x) -> bool:
     return bool(pd.isna(x))
 
 
+def _same_btype(btype, spread, s_floors, floors) -> str | None:
+    """同棟實價的建物型態：僅在棟內樓層一致、與最終樓層吻合、且非「其他／店面／套房」時採用，
+    避免混棟多邊形、舊屋重建前的歷史成交或一樓店面汙染整棟型態。"""
+    if _na(btype) or btype in BTYPE_UNIT_SKIP or _na(spread) or spread != 0:
+        return None
+    if not _na(floors) and not _na(s_floors) and int(s_floors) != int(floors):
+        return None
+    return btype
+
+
+def _resolve_btype(r, floors, b_attr: bool) -> tuple[str | None, str | None]:
+    """建物型態優先序：本門牌實價（非「其他」）> 同棟實價 > 建物圖資 > OSM 明確標籤 > 本門牌「其他」。"""
+    if not _na(r.t_btype) and r.t_btype != "其他":
+        return r.t_btype, "實價登錄"
+    if sb := _same_btype(r.s_btype, r.s_spread, r.s_floors, floors):
+        return sb, "同棟實價"
+    if sob := _same_btype(r.so_btype, r.so_spread, r.so_floors, floors):
+        return sob, "同棟實價"
+    if b_attr and not _na(r.b_btype):
+        return r.b_btype, "建物圖資"
+    if ob := osm_btype(r.o_btype):
+        return ob, "OSM"
+    if not _na(r.t_btype):
+        return r.t_btype, "實價登錄"
+    return None, None
+
+
 def _resolve(r, covered: set[str]) -> dict:
     """合併圖資與實價兩條線索，決定最終欄位、信心與說明。"""
     has_addr, has_trade = not _na(r.lvl), not _na(r.tlvl)
@@ -310,7 +364,6 @@ def _resolve(r, covered: set[str]) -> dict:
         "county": r.county if has_addr else r.t_county, "town": r.town if has_addr else r.t_town,
         "floors_below": next((x for x in (r.c_below, r.p_below, r.floors_below if b_attr else None) if not _na(x)), None),
         "structure": next((x for x in (r.t_structure, r.p_structure, r.b_structure if b_attr else None) if not _na(x)), None),
-        "btype": r.t_btype if not _na(r.t_btype) else (r.b_btype if b_attr else None),
         "year": next((x for x in (r.c_year, r.t_year, r.p_year, r.b_year if b_attr else None) if not _na(x)), None),
         "year_kind": "竣工年（人工校正）" if not _na(r.c_year) else "建築完成年" if not _na(r.t_year) else (
             "竣工年（使照）" if not _na(r.p_year) else None if (not b_attr or _na(r.b_year)) else r.b_year_kind),
@@ -401,7 +454,8 @@ def _resolve(r, covered: set[str]) -> dict:
         floors, src = None, None
         conf = "無"
         notes.append("建物圖資缺樓層數" if not _na(r.bldg_uid) else "門牌存在，但無實價登錄也無法推估")
-    out.update(floors_above=floors, source=src)
+    btype, btype_source = _resolve_btype(r, floors, b_attr)
+    out.update(floors_above=floors, source=src, btype=btype, btype_source=btype_source)
     out.update(confidence=conf, note="；".join(notes))
     return out
 
@@ -455,7 +509,7 @@ def lookup_many(
     hit = con.execute(_SQL).df()
     trade = con.execute(_TRADE_SQL).df()
     same = con.execute(_SAME_SQL).df()
-    osm = _optional(con, _OSM_META_SQL if use_osm_meta else _OSM_SQL, ["idx", "osm_uid", "o_floors", "o_name"])
+    osm = _optional(con, _OSM_META_SQL if use_osm_meta else _OSM_SQL, ["idx", "osm_uid", "o_floors", "o_name", "o_btype"])
     corr = _optional(con, _CORR_SQL, ["idx", "c_floors", "c_below", "c_year", "c_source"])
     same_osm = _optional(con, _SAME_OSM_SQL, ["idx", "so_floors", "so_n", "so_spread", "so_btype"])
     permit = _optional(con, _PERMIT_SQL, ["idx", "p_floors", "p_below", "p_structure", "p_year", "p_no", "p_source",
@@ -513,6 +567,9 @@ def lookup_many(
     for c in ("county", "town"):
         resolved[c] = resolved.get(c, pd.Series(index=df.index, dtype=object)).fillna(df[f"{c}_q"])
     df = df.drop(columns=[c for c in resolved.columns if c in df.columns]).join(resolved)
+    for c in ("source", "floors_above", "structure", "btype", "btype_source"):
+        if c not in df:
+            df[c] = None
     _landmark_floors(df)
     # 輸入沒寫縣市（或只寫了多縣市同名的區）時，標準化地址補上查到的縣市、區
     fill = df.county.notna() & df.county_q.fillna("").eq("") & df.normalized.notna()
@@ -750,8 +807,7 @@ def building_attrs(con: duckdb.DuckDBPyConnection, doors, floors: int | None = N
             best AS (SELECT * FROM m QUALIFY pri = min(pri) OVER (PARTITION BY county, town, orig)),
             sel AS (SELECT * FROM best WHERE fit OR NOT EXISTS (SELECT 1 FROM best WHERE fit))
             SELECT mode(structure),
-                   coalesce(mode(btype) FILTER (WHERE btype NOT IN ('其他', '店面(店鋪)', '套房(1房1廳1衛)')),
-                            mode(btype) FILTER (WHERE btype <> '其他'), mode(btype)),
+                   {btype_mode_sql("btype")},
                    mode(built_year)
             FROM sel""", [*args, floors]).fetchone()
     except duckdb.CatalogException:
@@ -760,6 +816,8 @@ def building_attrs(con: duckdb.DuckDBPyConnection, doors, floors: int | None = N
         for key, v in zip(("structure", "btype", "year"), t):
             if _clean_val(v) is not None:
                 out[key] = _clean_val(v)
+        if "btype" in out:
+            out["btype_source"] = "實價登錄"
         if "year" in out:
             out["year_kind"] = "建築完成年"
     try:

@@ -28,6 +28,7 @@ import pyogrio
 import shapely
 
 from sitefloor.db import connect
+from sitefloor.derive import btype_mode_sql
 
 PBF = Path("data/raw/osm/taiwan-latest.osm.pbf")
 CURATED_GEOJSON = Path("curated/buildings.geojson")
@@ -136,7 +137,7 @@ CREATE OR REPLACE TABLE same_osm AS
 SELECT o.county, o.town, o.base, g.floors, g.n, g.spread, g.btype
 FROM door_osm o JOIN (
     SELECT o.osm_uid, mode(t.floors) AS floors, count(DISTINCT o.county || o.town || o.base) AS n,
-           max(t.floors) - min(t.floors) AS spread, mode(t.btype) AS btype
+           max(t.floors) - min(t.floors) AS spread, {btype_mode_sql("t.btype")} AS btype
     FROM door_osm o JOIN door_trade t USING (county, town, base)
     JOIN osm_buildings ob ON ob.uid = o.osm_uid AND ob.building NOT IN {NO_TRADE_FLOORS}
     GROUP BY 1

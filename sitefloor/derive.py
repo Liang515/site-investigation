@@ -19,8 +19,19 @@ SUGGEST_LANE = r"^(.*?)((?:\d+巷)?(?:\d+弄)?)$"
 # 門牌號拆解：前綴（路街巷弄）＋號＋之號
 DOOR_RE = r"^(.*?)(\d+)(之(\d+))?號$"
 
+# 建物層級的型態眾數：先排除「其他」（多為純土地交易）與單位類別「店面」「套房」，
+# 避免大社區 1F 店面或土地交易把整棟的建物型態蓋掉；全都是這些類別時才退回。
+BTYPE_UNIT_SKIP = ("其他", "店面(店鋪)", "套房(1房1廳1衛)")
+_BTYPE_UNIT_SKIP_SQL = ", ".join(f"'{x}'" for x in BTYPE_UNIT_SKIP)
+
+
+def btype_mode_sql(col: str = "btype") -> str:
+    return (f"coalesce(mode({col}) FILTER (WHERE {col} NOT IN ({_BTYPE_UNIT_SKIP_SQL})), "
+            f"mode({col}) FILTER (WHERE {col} <> '其他'), mode({col}))")
+
+
 # 同棟推估（scripts/validate_phase1.py 留一驗證時用拿掉樣本的 door_trade 重算）
-SAME_BLDG_SQL = """
+SAME_BLDG_SQL = f"""
 CREATE OR REPLACE TABLE same_bldg AS
 WITH door AS (
     SELECT DISTINCT county, town, base, bldg_uid, round(lon, 6) AS x, round(lat, 6) AS y FROM addresses
@@ -28,12 +39,12 @@ WITH door AS (
 dt AS (SELECT d.*, t.floors, t.btype FROM door d JOIN door_trade t USING (county, town, base)),
 g1 AS (
     SELECT bldg_uid, mode(floors) AS f, count(DISTINCT base) AS n, max(floors) - min(floors) AS spread,
-           mode(btype) AS btype
+           {btype_mode_sql("btype")} AS btype
     FROM dt WHERE bldg_uid IS NOT NULL GROUP BY 1
 ),
 g2 AS (
     SELECT county, x, y, mode(floors) AS f, count(DISTINCT base) AS n, max(floors) - min(floors) AS spread,
-           mode(btype) AS btype
+           {btype_mode_sql("btype")} AS btype
     FROM dt GROUP BY ALL
 ),
 cand AS (
@@ -76,7 +87,7 @@ r AS (
            row_number() OVER (PARTITION BY county, town, base ORDER BY k DESC, kf DESC, d DESC NULLS LAST, total_floors DESC) AS rn
     FROM c WINDOW w AS (PARTITION BY county, town, base)
 ),
-b AS (SELECT county, town, base, mode(btype) AS btype FROM t GROUP BY ALL)
+b AS (SELECT county, town, base, {btype_mode_sql("btype")} AS btype FROM t GROUP BY ALL)
 SELECT r.county, r.town, r.base, r.total_floors AS floors, r.n, r.nfl, b.btype
 FROM r JOIN b USING (county, town, base) WHERE rn = 1;
 

@@ -413,15 +413,23 @@ def test_subdoor_fallback_and_borrowed_door_isolation(monkeypatch):
     try:
         sub = server._osm_building("osm:sub")
         assert sub["structure"] == "RC 鋼筋混凝土" and sub["btype"] == "住宅大樓(11層含以上有電梯)"
+        assert sub["btype_source"] == "實價登錄"
         assert sub["year"] == 2015 and sub["floors_below"] == 3 and sub["zoning"] == "第三種住宅區"
         # 分棟無人工校正時保留主體的竣工年與地下樓層
         part = server._osm_part("osm:part1")
         assert part["floors_above"] == 4 and part["year"] == 2015 and part["floors_below"] == 3
         # 零門牌學校：有 OSM 型態「學校」、有液化與消防分隊，但不誤套對街旅館的用途／分區／鄰棟距
         sch = server._osm_building("osm:school")
-        assert sch["btype"] == "學校" and sch["liquefaction"] == "中潛勢" and sch["fire_station"] == "松江分隊"
+        assert sch["btype"] == "學校" and sch["btype_source"] == "OSM"
+        assert sch["liquefaction"] == "中潛勢" and sch["fire_station"] == "松江分隊"
         assert sch.get("usage") is None and sch.get("zoning") is None and sch.get("neighbor_m") is None
         assert "risk_note" in sch
+        # 實價只有「其他」時，不蓋掉 OSM 已有的具體型態
+        con.execute("INSERT INTO osm_meta VALUES ('osm:oth', '測試校舍', 'school', 5, NULL, NULL, 121.5, 121.5, 25.0, 25.0, NULL, NULL)")
+        con.execute("INSERT INTO door_osm VALUES ('osm:oth', '臺北市', '大安區', '測試路99號')")
+        con.execute("INSERT INTO trades VALUES ('臺北市', '大安區', '測試路99號', 'RC 鋼筋混凝土', '其他', 2010, '買賣', 5)")
+        oth = server._osm_building("osm:oth")
+        assert oth["btype"] == "學校" and oth["btype_source"] == "OSM"
     finally:
         server._has_table.cache_clear()
         server._has_column.cache_clear()

@@ -61,12 +61,13 @@ def main() -> int:
     from sitefloor.suggest import Suggester
 
     con = connect()
+    use_osm_meta = (SERVE_DIR / "osm_meta").exists()
     bad = []
     for q, want in CASES.items():
-        got = lookup(con, q)["floors_above"]
+        got = lookup(con, q, use_osm_meta=use_osm_meta)["floors_above"]
         if got != want:
             bad.append(f"{q}：預期 {want} 層，得到 {got}")
-    r = lookup(con, "台北101")  # 建物風險資訊：有座標的門牌一定會判斷（在範圍內、未在範圍內或此區無圖資）
+    r = lookup(con, "台北101", use_osm_meta=use_osm_meta)  # 建物風險資訊：有座標的門牌一定會判斷（在範圍內、未在範圍內或此區無圖資）
     try:  # 網站回傳 JSON：numpy 型別會讓所有查詢 500（曾發生過）
         json.dumps(r)
     except TypeError as e:

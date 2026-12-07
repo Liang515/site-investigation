@@ -1296,6 +1296,11 @@ function renderCard(r, opts = {}) {
   const curYear = new Date().getFullYear();
   const ageV = r.year ? (r.year > curYear ? "尚未完工" : `${curYear - r.year} 年`) : "—";
   const ageS = r.year ? `${esc(r.year_kind || (r.year > curYear ? "預計" : "年份"))}\u00a0${esc(r.year)}` : "";
+  const btypeSubMap = { "同棟實價": "同棟實價", "建物圖資": "建物圖資", "OSM": "OSM 標註" };
+  const hasEntity = isBldg || (r.confidence !== "待確認" && (r.level || r.floors_above != null));
+  const btypeS = r.btype
+    ? (btypeSubMap[r.btype_source] || "")
+    : (hasEntity ? ((r.t_n > 0 || r.trades?.length) ? "實價未記載" : "無實價登錄") : "");
   const fact = (icon, label, val, sub = "") =>
     `<div class="fact"><span class="fi">${ico(icon)}</span><div><span class="fl">${label}</span><span class="fv${String(val).replace(/<[^>]*>/g, "").length > 10 ? " long" : ""}">${val}</span>${sub ? `<span class="fs">${sub}</span>` : ""}</div></div>`;
   const tone = floorTone(r.floors_above);
@@ -1357,7 +1362,7 @@ function renderCard(r, opts = {}) {
     <div class="facts">
       ${fact("layers", "構造", v(r.structure))}
       ${fact("calendar", "屋齡", ageV, ageS)}
-      ${fact("home", "建物型態", v(r.btype))}
+      ${fact("home", "建物型態", v(r.btype), btypeS)}
       ${unitRow ? fact("stairs", "所在樓層", unitRow) : showRisk ? fact("map", "使用分區", v(r.zoning)) : fact("database", "資料來源", v(r.source), r.level ? esc(r.level) : "")}
     </div>
     ${r.year_kind === "建照年" ? `<div class="note">屋齡依建照年：臺北市建照套繪圖只收民國 90 年後的建照；舊建物改建、增建也會領新建照，不一定是興建年。</div>` : ""}
