@@ -12,49 +12,91 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <title>建物查詢平台</title>
 <script src="/theme.js?v=2"></script>
-<link rel="stylesheet" href="/common.css?v=4">
+<link rel="stylesheet" href="/common.css?v=7">
 <link rel="stylesheet" href="/vendor/maplibre-gl-6.16.0/maplibre-gl.css">
 <style>
+  :root { --dock-w: clamp(324px, 31vw, 384px); }
   html, body { height: 100%; }
-  #app { display: grid; grid-template-columns: 396px 1fr; height: 100%; }
-  aside { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 20px; }
-  h1 { font-size: var(--fs-h1); line-height: 28px; margin: 0; font-weight: 700; letter-spacing: -.01em; }
-  .brand-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .brand { display: flex; align-items: center; gap: 8px; white-space: nowrap; flex: none; }
-  .brand img { width: 28px; height: 28px; border-radius: 7px; flex: none; }
-  .top-nav { display: flex; align-items: center; gap: 4px; flex: none; }
-  .top-nav .theme-btn { min-block-size: 0; align-self: stretch; }  /* 不吃側欄 button 的 32px 最小高度，和旁邊的連結鈕同高 */
-  .nav-pill { display: inline-flex; align-items: center; gap: 3px; padding: 4px 8px; border-radius: 7px;
-    background: var(--soft); border: 1px solid var(--line); color: var(--ink); font-size: var(--fs-cap);
-    font-weight: 600; text-decoration: none; line-height: 1.4; transition: border-color .15s, color .15s, background .15s; }
-  .nav-pill:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
-  .sub { font-size: var(--fs-cap); color: var(--muted); margin-top: 6px; line-height: 1.5; word-break: keep-all; }
+  #app { position: relative; width: 100%; height: 100%; height: 100dvh; overflow: hidden; background: var(--bg); }
+
+  /* ── 品牌標誌與頁首浮動導覽（與左側搜尋解耦，各自對齊不互擠） ── */
+  .brand-link { display: inline-flex; align-items: center; gap: 7px; color: var(--ink); text-decoration: none;
+    font-weight: 700; letter-spacing: -.01em; white-space: nowrap; }
+  .brand-link:hover { color: var(--accent); }
+  .top-nav-float { position: absolute; top: 14px; right: 14px; z-index: 12; display: flex; align-items: center; gap: 2px;
+    padding: 3px; border-radius: 10px; background: var(--float-bg); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--line); box-shadow: var(--float-shadow); }
+  .top-nav-float .mob-brand { display: none; }
+  .tnav-links { display: flex; align-items: center; gap: 2px; }
+  .tnav-item { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 30px; padding: 0 9px;
+    border-radius: 7px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; font-weight: 600;
+    text-decoration: none; cursor: pointer; white-space: nowrap; transition: background .15s, color .15s; }
+  .tnav-item:hover { background: var(--accent-soft); color: var(--accent); }
+  .tnav-icon { padding: 0; width: 30px; }
+  .tnav-sep { width: 1px; height: 14px; background: var(--line); margin: 0 2px; flex: none; }
+
+  /* ── 左上浮動搜尋列與自動展開詳情抽屜 ── */
+  #dock { position: absolute; top: 14px; left: 14px; bottom: 14px; width: var(--dock-w); z-index: 10;
+    display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+  .search-card { pointer-events: auto; background: var(--float-bg); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--float-shadow); padding: 10px 12px;
+    display: flex; flex-direction: column; gap: 8px; flex: none; }
+  .dock-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
+  h1.brand { font-size: 15.5px; line-height: 24px; margin: 0; font-weight: 700; display: flex; align-items: center; }
+  .mode-btn { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 7px; border: 1px solid transparent;
+    background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+    white-space: nowrap; line-height: 1.3; transition: background .15s, color .15s, border-color .15s; }
+  .mode-btn:hover { background: var(--soft); color: var(--ink); }
+  .mode-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 32%, transparent); }
+  .mode-btn .ico { width: 14px; height: 14px; }
+
   /* 小標（h2、風險資訊的 h4、展開標題）一律 12px 粗體灰字 */
   h2, .risk h4, details summary { font-size: var(--fs-cap); color: var(--muted); font-weight: 600; letter-spacing: .04em; }
   h2 { margin: 0 0 10px; }
-  form { display: flex; gap: 6px; }
+  #f { display: flex; gap: 6px; position: relative; }
   input[type=text], input[type=search] { font: inherit; color: var(--ink); background: var(--panel); }
-  input[type=text] { flex: 1; min-width: 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; }
+  input[type=text] { flex: 1; min-width: 0; padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px; line-height: 1.4; }
   input:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
-  /* 只套用到左側面板的按鈕；地圖上的縮放按鈕用 MapLibre 自己的樣式 */
-  :where(aside) button { font: inherit; font-weight: 600; padding: 8px 16px; border: 0; border-radius: 8px; background: var(--accent); color: var(--accent-ink); cursor: pointer; min-block-size: 32px; }
-  :where(aside) button:hover { filter: brightness(1.08); }
-  :where(aside) button:disabled { opacity: .5; cursor: default; }
+  /* 側欄／浮動面板內主要動作鈕 */
+  :where(#dock, #moreMenu) .primary-btn,
+  :where(#dock, #moreMenu) button[type="submit"] { font: inherit; font-weight: 600; padding: 8px 14px; border: 0; border-radius: 8px;
+    background: var(--accent); color: var(--accent-ink); cursor: pointer; min-block-size: 36px; white-space: nowrap; }
+  :where(#dock, #moreMenu) .primary-btn:hover,
+  :where(#dock, #moreMenu) button[type="submit"]:hover { filter: brightness(1.08); }
+  :where(#dock, #moreMenu) button:disabled { opacity: .5; cursor: default; }
 
-  /* ── 分頁：role="tablist"（以底線＋底色共同標示選中，不單靠顏色） ── */
-  .tabs { display: flex; padding: 3px; margin-bottom: 12px; background: var(--soft); border: 1px solid var(--line); border-radius: var(--radius); gap: 2px; }
-  .tabs [role="tab"] { position: relative; flex: 1; background: transparent; color: var(--muted); padding: 7px 4px; border-radius: 7px; font-weight: 600; min-block-size: 34px; }
-  .tabs [role="tab"][aria-selected="true"] { background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
-  .tabs [role="tab"][aria-selected="true"]::after { content: ""; position: absolute; inset: auto 12px 2px; border-block-end: 2.5px solid var(--accent); border-radius: 2px; }
+  /* ── 剛進站未查詢時的輕量引導與試查列（有詳情或開選地址時自動隱藏） ── */
+  .quick-hint { pointer-events: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 5px 6px;
+    padding: 7px 10px; border-radius: 10px; background: var(--float-bg); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border: 1px solid var(--line); box-shadow: var(--shadow); font-size: var(--fs-cap); color: var(--muted); flex: none; }
+  #app.has-drawer .quick-hint { display: none; }
+  .ex { font: inherit; background: var(--panel); color: var(--ink); border: 1px solid var(--line); padding: 3px 9px;
+    font-size: var(--fs-cap); font-weight: 500; border-radius: 99px; min-block-size: 26px; cursor: pointer;
+    transition: border-color .15s, color .15s, background .15s; }
+  .ex:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 
-  /* ── 範例快選 ── */
-  .examples { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: var(--fs-cap); color: var(--muted); }
-  :where(aside) .ex { background: var(--soft); color: var(--ink); border: 1px solid var(--line); padding: 3px 9px; font-size: var(--fs-cap); font-weight: 500; border-radius: 99px; min-block-size: 26px; }
-  :where(aside) .ex:hover { border-color: var(--accent); color: var(--accent); filter: none; }
+  /* ── 浮動詳情／選地址抽屜（點建物或搜尋直接展開，按 × 收起回全幅地圖） ── */
+  #drawer { pointer-events: auto; display: none; flex-direction: column; min-height: 0; flex: 0 1 auto; max-height: 100%;
+    overflow-y: auto; overscroll-behavior: contain; border-radius: 12px; background: var(--panel);
+    border: 1px solid var(--line); box-shadow: var(--float-shadow); }
+  #drawer.open { display: flex; }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px 10px;
+    border-bottom: 1px solid var(--soft); }
+  .panel-head strong { font-size: 13.5px; font-weight: 700; color: var(--ink); }
+  .close-btn { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px;
+    background: transparent; color: var(--muted); font: inherit; font-size: 19px; line-height: 1; cursor: pointer; flex: none;
+    transition: background .15s, color .15s; }
+  .close-btn:hover { background: var(--soft); color: var(--ink); }
+  #pickBox, #batchBox { padding: 0 14px 14px; }
+  #pickBox .panel-head, #batchBox .panel-head { margin: 0 -14px 10px; }
+  .err-bar { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 14px 16px; }
+  .err-bar .note { margin-top: 0; }
 
   /* ── 結果卡片與頂部風險快覽 ── */
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); }
-  .bldg-head { margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--soft); }
+  .card { background: transparent; border: 0; border-radius: 0; padding: 14px 16px 16px; }
+  .bldg-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+    margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--soft); }
   .bldg-name { font-size: 17px; font-weight: 700; line-height: 1.35; letter-spacing: -.01em; color: var(--ink); }
   .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
   .big { font-size: var(--fs-display); font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
@@ -62,9 +104,12 @@
   .big { white-space: nowrap; }
   .hero-label { display: block; font-size: 11.5px; color: var(--muted); line-height: 1.3; margin-bottom: 2px; }
   .subline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: var(--fs-cap); color: var(--muted); }
-  .card-actions { display: flex; align-items: center; gap: 6px; flex: none; }
-  .pill-link, :where(aside) .icon-btn { display: inline-flex; align-items: center; gap: 4px; background: var(--soft); color: var(--ink); border: 1px solid var(--line); padding: 4px 10px; font-size: var(--fs-cap); font-weight: 600; border-radius: 7px; text-decoration: none; min-inline-size: 28px; min-block-size: 28px; line-height: 1.35; transition: border-color .15s, color .15s, background .15s; }
-  .pill-link:hover, :where(aside) .icon-btn:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); filter: none; }
+  .card-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+  .pill-link, .icon-btn { display: inline-flex; align-items: center; gap: 4px; background: var(--soft); color: var(--ink);
+    border: 1px solid var(--line); padding: 4px 10px; font: inherit; font-size: var(--fs-cap); font-weight: 600; border-radius: 7px;
+    text-decoration: none; min-inline-size: 28px; min-block-size: 28px; line-height: 1.35; cursor: pointer;
+    transition: border-color .15s, color .15s, background .15s; }
+  .pill-link:hover, .icon-btn:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 
   /* 獨立地址列＋地圖／街景膠囊鈕（取代傳統藍色底線超連結） */
   .addr-bar { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--soft); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 7px; }
@@ -163,39 +208,40 @@
   #drop:has(#file:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   .crumbs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: var(--fs-cap); margin-bottom: 8px; }
-  .crumbs button { background: var(--accent-soft); color: var(--accent); padding: 4px 10px; font-size: var(--fs-cap); min-block-size: 28px; }
+  .crumbs button { font: inherit; font-weight: 600; border: 0; border-radius: 7px; background: var(--accent-soft); color: var(--accent); padding: 4px 10px; font-size: var(--fs-cap); min-block-size: 28px; cursor: pointer; }
+  .crumbs button:hover { filter: brightness(.96); }
   .crumbs .cur { color: var(--muted); }
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; max-height: 360px; overflow-y: auto; padding: 2px; }
   .tiles.more { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
     mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent); }
   .tiles.wide { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
   .tiles.num { grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); }
-  .tile { background: var(--panel); color: var(--ink); border: 1px solid var(--line); padding: 9px 4px; font-weight: 500; line-height: 1.3; position: relative; }
-  .tile:hover { border-color: var(--accent); color: var(--accent); filter: none; }
+  .tile { font: inherit; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 9px 4px; font-weight: 500; line-height: 1.3; position: relative; cursor: pointer; }
+  .tile:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
   .tile small { display: block; color: var(--muted); font-weight: 400; margin-top: 2px; }
   .tile.has::after { content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--hi); }
 
-  #f { position: relative; }
   .qwrap { position: relative; flex: 1; min-width: 0; display: flex; }
-  .qwrap input { padding-right: 34px; }
-  #qClear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); min-inline-size: 28px; min-block-size: 28px; width: 28px; height: 28px; padding: 0;
-    border-radius: 50%; background: transparent; color: var(--muted); font-size: 18px; font-weight: 400; line-height: 1; }
-  #qClear:hover { background: var(--soft); color: var(--ink); filter: none; }
-  #sugg { position: absolute; top: 100%; left: 0; right: 0; z-index: 12; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin-top: 4px; box-shadow: var(--float-shadow); max-height: 320px; overflow-y: auto; }
-  .sg { display: block; width: 100%; text-align: left; background: transparent; color: var(--ink); border-radius: 0; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .qwrap input { padding-right: 32px; }
+  #qClear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); min-inline-size: 26px; min-block-size: 26px; width: 26px; height: 26px; padding: 0;
+    border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 18px; font-weight: 400; line-height: 1; cursor: pointer; }
+  #qClear:hover { background: var(--soft); color: var(--ink); }
+  #sugg { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 25; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--float-shadow); max-height: 320px; overflow-y: auto; }
+  .sg-head { padding: 7px 11px 5px; font-size: 11.5px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--soft); }
+  .sg { display: block; width: 100%; text-align: left; font: inherit; font-weight: 400; border: 0; background: transparent; color: var(--ink); border-radius: 0; padding: 8px 11px; border-bottom: 1px solid var(--line); cursor: pointer; }
   .sg:last-child { border-bottom: 0; }
-  :where(aside) .sg { font-weight: 400; }
-  .sg:hover, .sg.on { background: var(--accent-soft); filter: none; }
-  .sg small { display: block; color: var(--muted); margin-top: 2px; }
+  .sg:hover, .sg.on { background: var(--accent-soft); }
+  .sg small { display: block; color: var(--muted); margin-top: 2px; font-size: 12px; }
   .sg .dot { color: var(--hi); }
-  .didyou { margin-top: 10px; }
+  .didyou { padding: 0 16px 16px; }
   .didyou .sg { border: 1px solid var(--line); border-radius: 8px; margin-top: 4px; }
   #pickFilter { width: 100%; padding: 7px 12px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px; }
 
-  .meta-sec { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 14px; }
   .fb { margin-top: 14px; }
-  .meta-sec .fb { margin-top: 0; }
-  aside:has(#result .fb) .fb-general { display: none; }  /* 有結果時只留結果卡裡的回報，入口只有一個 */
+  #moreMenu .fb { margin-top: 8px; }
+  #app.has-card-fb .fb-general { display: none; }  /* 有結果時只留結果卡裡的回報，入口只有一個 */
+  #moreMenu .fb-redirect { display: none; margin-top: 8px; }
+  #app.has-card-fb #moreMenu .fb-redirect { display: block; }
   .fbform { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; font-size: var(--fs-cap); color: var(--muted); }
   .fbform label { display: flex; flex-direction: column; gap: 4px; }
   .fbform .wide { grid-column: 1 / -1; }
@@ -206,30 +252,11 @@
   .card .again.bottom-again { margin-top: 14px; width: 100%; }
   .hint { font-size: var(--fs-cap); color: var(--muted); line-height: 1.6; }
 
-  /* ── 視覺層次：圖示、首頁歡迎區、樓層主視覺、重點小卡、災害燈號格 ── */
+  /* ── 視覺層次：圖示、樓層主視覺、重點小卡、災害燈號格 ── */
   .ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  @media (min-width: 761px) {
-    aside > header { margin: -20px -20px 0; padding: 20px 20px 16px; border-bottom: 1px solid var(--line);
-      background: linear-gradient(135deg, var(--accent-soft) 0%, color-mix(in srgb, var(--accent-soft) 35%, var(--panel)) 55%, var(--panel) 100%); }
-    aside > header .nav-pill { background: var(--panel); }
-  }
-  :where(aside) #qBtn { display: inline-flex; align-items: center; gap: 5px; box-shadow: 0 1px 2px color-mix(in srgb, var(--accent) 35%, transparent); }
-
-  #welcome { margin-top: 18px; display: flex; flex-direction: column; gap: 10px; }
-  #result:not(:empty) ~ #welcome, #pickBox:not([hidden]) ~ #welcome, #batchBox:not([hidden]) ~ #welcome { display: none; }
-  .wl-title { font-size: var(--fs-title); font-weight: 700; letter-spacing: -.01em; }
-  .wl-title small { display: block; font-size: var(--fs-cap); font-weight: 400; color: var(--muted); margin-top: 2px; }
-  .feat { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .feat > div { display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--panel); box-shadow: var(--shadow); }
-  .feat b { font-size: 13.5px; }
-  .feat span { font-size: var(--fs-cap); color: var(--muted); line-height: 1.5; word-break: keep-all; }  /* 只在標點與 <wbr> 處換行，詞不拆開 */
-  .sub, .hint, .note, .wl-cover span, .fact .fs, .addr-txt { text-wrap: pretty; }
-  .feat .fi, .fact .fi, .sec-ico { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); flex: none; }
-  .feat > div:nth-child(2) .fi { background: var(--hi-soft); color: var(--hi); }
-  .feat > div:nth-child(3) .fi { background: var(--lo-soft); color: var(--lo); }
-  .feat > div:nth-child(4) .fi { background: var(--mid-soft); color: var(--mid); }
-  .wl-cover { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--radius); background: var(--soft); font-size: var(--fs-cap); color: var(--muted); line-height: 1.5; }
-  .wl-cover .ico { color: var(--accent); }
+  #qBtn { display: inline-flex; align-items: center; gap: 5px; box-shadow: 0 1px 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+  .hint, .note, .fact .fs, .addr-txt { text-wrap: pretty; }
+  .fact .fi, .sec-ico { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); flex: none; }
 
   /* 樓層主視覺：色塊沿用地圖圖例的樓層色，搭配建物圖示 */
   .floor-hero { display: flex; align-items: center; gap: 12px; }
@@ -283,32 +310,39 @@
   .risk-notes { margin-top: 12px; }
   .risk-notes .note { margin-top: 8px; }
 
-  /* ── 地圖區與浮動控制項（圖層 Popover、2D/3D、縮放提示、樓層圖例、Hover 預覽） ── */
-  #mapWrap { position: relative; height: 100%; min-height: 0; background: var(--bg); }
+  /* ── 全幅地圖與浮動控制項（圖層 Popover、2D/3D、縮放提示、樓層圖例、Hover 預覽、更多選單） ── */
+  #mapWrap { position: absolute; inset: 0; background: var(--bg); }
   #map { height: 100%; width: 100%; position: relative; background: var(--bg); }
-  .map-tools { position: absolute; top: 12px; left: 12px; z-index: 4; display: flex; gap: 6px; flex-wrap: wrap; }
+  .map-tools { position: absolute; top: 14px; left: calc(var(--dock-w) + 26px); z-index: 6; display: flex; gap: 6px; flex-wrap: wrap; }
   .mbtn { font: inherit; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px;
-    padding: 6px 11px; min-block-size: 32px; border-radius: 8px; border: 1px solid var(--line);
-    background: var(--float-bg); color: var(--ink); box-shadow: var(--float-shadow); cursor: pointer; backdrop-filter: blur(8px); }
+    padding: 0 11px; min-block-size: 36px; border-radius: 9px; border: 1px solid var(--line);
+    background: var(--float-bg); color: var(--ink); box-shadow: var(--float-shadow); cursor: pointer;
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
   .mbtn:hover { border-color: var(--accent); color: var(--accent); }
   .mbtn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
   .mchip { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px;
     border-radius: 99px; background: var(--accent); color: var(--accent-ink); font-size: 11px; font-variant-numeric: tabular-nums; }
 
   #layerBtn { anchor-name: --layer-btn; }
-  /* 原生 Popover 圖層面板：@supports 漸進強化 CSS Anchor Positioning，舊瀏覽器安全退回固定位置 */
-  #layerPanel { border: 1px solid var(--line); border-radius: 12px; padding: 14px; width: min(300px, calc(100vw - 24px));
+  #moreBtn { anchor-name: --more-btn; }
+  /* 原生 Popover 面板：@supports 漸進強化 CSS Anchor Positioning，舊瀏覽器安全退回固定位置 */
+  #layerPanel, #moreMenu { border: 1px solid var(--line); border-radius: 12px; padding: 14px;
     background: var(--panel); color: var(--ink); box-shadow: var(--float-shadow); font-size: var(--fs-body); }
+  #layerPanel { width: min(300px, calc(100vw - 24px)); }
+  #moreMenu { width: min(340px, calc(100vw - 24px)); max-height: calc(100dvh - 80px); overflow-y: auto; }
   @supports (position-area: block-end) {
     #layerPanel { position-anchor: --layer-btn; inset: auto; margin: 6px 0 0;
       position-area: block-end span-inline-end; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; }
+    #moreMenu { position-anchor: --more-btn; inset: auto; margin: 6px 0 0;
+      position-area: block-end span-inline-start; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; }
   }
   @supports not (position-area: block-end) {
-    #layerPanel { position: fixed; top: 52px; left: 12px; right: auto; bottom: auto; margin: 0; }
+    #layerPanel { position: fixed; top: 58px; left: calc(var(--dock-w) + 26px); right: auto; bottom: auto; margin: 0; }
+    #moreMenu { position: fixed; top: 56px; right: 14px; left: auto; bottom: auto; margin: 0; }
   }
   @supports not selector(:popover-open) {
-    #layerPanel:not(.open) { display: none; }
-    #layerPanel.open { display: block; z-index: 20; }
+    #layerPanel:not(.open), #moreMenu:not(.open) { display: none; }
+    #layerPanel.open, #moreMenu.open { display: block; z-index: 30; }
   }
   .pop-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
   .pop-head strong { font-size: 13px; }
@@ -322,18 +356,19 @@
   .hz-scale span { flex: 1; text-align: center; padding-top: 9px; position: relative; font-variant-numeric: tabular-nums; }
   .hz-scale span::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 6px; background: var(--c); border-radius: 2px; }
 
-  /* 縮放層級浮動提示 */
-  #zoomHint { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 4;
+  /* 縮放層級浮動提示（放在圖層按鈕正下方，不與左右兩側碰撞） */
+  #zoomHint { position: absolute; top: 58px; left: calc(var(--dock-w) + 26px); z-index: 5;
     display: inline-flex; align-items: center; gap: 8px; padding: 5px 8px 5px 12px; border-radius: 99px;
     background: var(--float-bg); color: var(--ink); border: 1px solid var(--line); box-shadow: var(--float-shadow);
     font-size: var(--fs-cap); backdrop-filter: blur(8px); white-space: nowrap; }
   #zoomHint button { border: 0; background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 600;
     padding: 3px 10px; border-radius: 99px; cursor: pointer; min-block-size: 24px; }
 
-  /* 左下浮動樓層圖例 */
-  #mapLegend { position: absolute; left: 12px; bottom: 12px; z-index: 4; width: min(280px, calc(100% - 76px));
+  /* 右下浮動樓層圖例（緊鄰右下角地圖縮放鈕，永不被左側詳情抽屜遮擋） */
+  #mapLegend { position: absolute; right: 56px; bottom: 14px; z-index: 4; width: min(292px, calc(100% - var(--dock-w) - 96px));
     background: var(--float-bg); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px 6px;
     box-shadow: var(--float-shadow); backdrop-filter: blur(8px); }
+  .maplibregl-ctrl-bottom-right { z-index: 6; }
   .leg-title { display: block; font-size: 11px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
   .legend { display: flex; gap: 0; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .legend span { flex: 1; text-align: center; padding-top: 11px; position: relative; }
@@ -341,7 +376,7 @@
   .legend span:first-child::before { border-radius: 4px 0 0 4px; } .legend span:last-child::before { border-radius: 0 4px 4px 0; }
 
   /* 地圖 Hover 輕量建物預覽 */
-  #bldgTip { position: absolute; z-index: 5; pointer-events: none; background: var(--tip-bg); color: #fff;
+  #bldgTip { position: absolute; z-index: 7; pointer-events: none; background: var(--tip-bg); color: #fff;
     padding: 5px 9px; border-radius: 7px; font-size: 12px; line-height: 1.4; white-space: nowrap;
     box-shadow: 0 4px 12px rgba(0,0,0,.25); transform: translate(12px, -50%); }
   #bldgTip small { display: block; opacity: .78; font-size: 11px; }
@@ -355,41 +390,69 @@
 
   .mob-only { display: none; }
   @media (pointer: coarse) {
-    .mbtn, :where(aside) .icon-btn, :where(aside) .ex { min-block-size: 36px; }
+    .mbtn, .icon-btn, .ex { min-block-size: 36px; }
   }
   @media (max-width: 760px) {
     html, body { height: auto; }
-    /* 手機：標題 → 地圖 → 查詢結果 → 分頁與表單 → 其他 */
-    #app { display: flex; flex-direction: column; height: auto; }
-    aside, aside > section:first-of-type, aside > header { display: contents; }
-    aside > * { padding: 0 16px; }
-    /* 標題列壓到一行窄條，免責說明移到最下面，讓地圖多一點空間 */
-    .brand-row { order: 1; position: sticky; top: 0; z-index: 10; background: var(--bg); padding: 6px 12px; }
-    h1 { font-size: 16px; line-height: 22px; }
-    .brand img { width: 22px; height: 22px; border-radius: 5px; }
-    .nav-pill { padding: 3px 8px; }
-    .sub { order: 8; margin: 0 0 24px; padding: 0 16px; }
-    #mapWrap { order: 3; height: 62vh; height: 62svh; transition: height .2s ease; scroll-margin-top: 36px; }
-    #mapWrap.compact { height: 30vh; height: 30svh; }
-    #result { order: 4; padding: 0 16px; margin-top: 12px !important; }
-    #result:empty { display: none; }
-    .tabs { order: 5; margin: 16px 16px 12px; }
-    #typeBox, #pickBox, #batchBox, #welcome { order: 6; padding: 0 16px; }
-    .meta-sec { order: 7; margin: 20px 16px 16px; padding: 14px 0 0; }
+    /* 手機：頂部精簡導覽 → 置頂搜尋列 → 滿版地圖（有結果時縮至上半） → 詳情卡片 */
+    #app { display: flex; flex-direction: column; height: auto; min-height: 100svh; overflow: visible; }
+    .top-nav-float { order: 1; position: sticky; top: 0; inset-inline: 0; z-index: 20;
+      border-radius: 0; border-width: 0 0 1px; box-shadow: none; padding: 6px 10px;
+      background: var(--panel); justify-content: space-between; gap: 6px; }
+    .top-nav-float .mob-brand { display: inline-flex; font-size: 15px; line-height: 22px; }
+    .top-nav-float .mob-brand .brand-mark { width: 22px; height: 22px; }
+    .tnav-item { height: 30px; padding: 0 7px; font-size: 12px; }
+    .tnav-icon { width: 30px; padding: 0; }
+    .top-nav-float .theme-btn { width: 30px; padding: 0; }
+    .top-nav-float .theme-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+    #dock { display: contents; }
+    .search-card { order: 2; position: sticky; top: 43px; z-index: 15; flex-direction: row; align-items: center; gap: 6px;
+      border-radius: 0; border-width: 0 0 1px; box-shadow: none; padding: 8px 10px; background: var(--panel); backdrop-filter: none; }
+    .dock-head { display: contents; }
+    .dock-head .brand { display: none; }
+    .search-card search { flex: 1; min-width: 0; order: 1; }
+    #qBtn { padding: 0 11px; min-block-size: 38px; }
+    #qBtn .qbtn-txt { display: none; }
+    #pickToggle { order: 2; padding: 0 9px; min-block-size: 38px; border-color: var(--line); background: var(--soft); color: var(--ink); }
+    #pickToggle[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+
+    .quick-hint { order: 3; border-radius: 0; border-width: 0 0 1px; box-shadow: none; padding: 6px 10px;
+      background: var(--bg); backdrop-filter: none; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    .quick-hint::-webkit-scrollbar { display: none; }
+    .quick-hint span, .quick-hint .ex { flex: none; }
+    .quick-hint .ex { min-block-size: 28px; padding: 3px 9px; }
+
+    #mapWrap { order: 4; position: relative; inset: auto; height: calc(100svh - 140px); min-height: 360px;
+      transition: height .2s ease; scroll-margin-top: 96px; }
+    #app.has-result #mapWrap { height: 38vh; height: 38svh; min-height: 220px; }
+    #app.has-result #mapWrap.expanded { height: 68vh; height: 68svh; }
+
+    #drawer { order: 5; position: static; max-height: none; overflow: visible; border-radius: 0; border: 0;
+      box-shadow: none; background: transparent; padding: 12px 12px 24px; }
+    #app.has-pick #drawer { order: 3; padding: 0; background: var(--panel); border-bottom: 1px solid var(--line); }
+    #drawer .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+      padding: 14px; box-shadow: var(--shadow); }
+    #drawer .err-bar { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+    .didyou { padding: 10px 0 0; }
+
     .crumbs button { padding: 6px 12px; }
     .desk-only { display: none; }
-    .mob-only { display: inline-flex !important; }
-    .card .again.bottom-again { display: block !important; }
+    .mob-only:not([hidden]) { display: inline-flex; }
+    .card .again.bottom-again:not([hidden]) { display: block; }
     input[type=text], #pickFilter, .fbform input, .fbform select, .fbform textarea { font-size: 16px; }
-    .tiles { max-height: 230px; overflow-y: auto; overscroll-behavior: contain; }
-    #zoomHint { top: auto; bottom: 54px; }
-    #mapLegend { bottom: 6px; left: 6px; padding: 4px 6px; width: min(280px, calc(100% - 56px)); }
+    .tiles { max-height: 240px; overflow-y: auto; overscroll-behavior: contain; }
+    .map-tools { top: 8px; left: 8px; }
+    .mbtn { font-size: 12px; min-block-size: 32px; padding: 0 9px; }
+    #zoomHint { top: auto; bottom: 48px; left: 50%; transform: translateX(-50%); }
+    #mapLegend { bottom: 8px; left: 8px; right: auto; padding: 4px 6px; width: min(264px, calc(100% - 56px)); }
     #mapLegend .leg-title { display: none; }
     .legend { font-size: 10px; white-space: nowrap; }
     .legend span { padding-top: 8px; } .legend span::before { height: 5px; }
-    .map-tools { top: 8px; left: 8px; }
-    .mbtn { font-size: 12px; }
-    aside { border-right: 0; border-bottom: 1px solid var(--line); padding: 16px; overflow: visible; }
+    @supports not (position-area: block-end) {
+      #layerPanel { top: 148px; left: 8px; }
+      #moreMenu { top: 48px; right: 8px; }
+    }
   }
 </style>
 <!-- Vercel Web Analytics：瀏覽數與訪客數（不用 cookie；本機開發時這支檔案不存在，無作用） -->
@@ -398,90 +461,12 @@
 </head>
 <body>
 <div id="app">
-  <aside aria-label="查詢與建物資訊">
-    <header>
-      <div class="brand-row">
-        <h1 class="brand"><img src="/logo.png" alt="" width="28" height="28">建物查詢平台</h1>
-        <nav class="top-nav" aria-label="其他頁面">
-          <a id="navStats" class="nav-pill" href="/stats">區域統計</a>
-          <a class="nav-pill" href="/about">資料來源</a>
-          <button type="button" class="nav-pill theme-btn">外觀</button>
-        </nav>
-      </div>
-      <div class="sub">查門牌樓層、構造、年份與災害潛勢・非官方工具，結果僅供參考</div>
-    </header>
-
-    <section>
-      <div class="tabs" role="tablist" aria-label="查詢方式">
-        <button type="button" id="tabType" role="tab" aria-selected="true" tabindex="0">輸入地址</button>
-        <button type="button" id="tabPick" role="tab" aria-selected="false" tabindex="-1">選擇地址</button>
-        <button type="button" id="tabBatch" role="tab" aria-selected="false" tabindex="-1" hidden>整批查詢</button>
-      </div>
-
-      <div id="typeBox" role="tabpanel" aria-labelledby="tabType">
-        <search>
-          <form id="f" autocomplete="off">
-            <label for="q" class="visually-hidden">地址、建案或地標</label>
-            <span class="qwrap">
-              <input id="q" type="text" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="sugg" placeholder="輸入地址、建案或地標">
-              <button type="button" id="qClear" aria-label="清除輸入" title="清除" hidden>×</button>
-            </span>
-            <button type="submit" id="qBtn"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>查詢</button>
-            <div id="sugg" role="listbox" aria-label="建議門牌" hidden></div>
-          </form>
-        </search>
-        <div class="examples" aria-label="範例查詢">
-          <span>試查：</span>
-          <button type="button" class="ex" data-q="臺中市西屯區市政路390號">市政路390號</button>
-          <button type="button" class="ex" data-q="台北101">台北101</button>
-          <button type="button" class="ex" data-q="台北之星">台北之星</button>
-        </div>
-        <div class="hint" style="margin-top:4px">支援錯字、簡寫、地標或建案名稱</div>
-      </div>
-
-      <div id="pickBox" role="tabpanel" aria-labelledby="tabPick" hidden>
-        <div class="crumbs" id="crumbs"></div>
-        <input id="pickFilter" type="search" aria-label="篩選選項" placeholder="篩選（可不填）" hidden>
-        <div class="tiles" id="tiles"></div>
-        <div class="hint" id="pickHint" style="margin-top:6px"></div>
-      </div>
-
-      <div id="batchBox" role="tabpanel" aria-labelledby="tabBatch" hidden>
-        <label id="drop">
-          <b class="desk-only">拖曳 Excel / CSV 到這裡</b><span class="desk-only">，或點擊選檔</span><b class="mob-only">點擊選擇 Excel / CSV 檔</b>
-          <span class="hint">自動找「地址」欄，回傳加上樓層欄位的 Excel<br>一次最多 2,000 筆、4 MB</span>
-          <input id="file" type="file" accept=".xlsx,.xls,.csv" aria-label="選擇要整批查詢的 Excel 或 CSV 檔">
-        </label>
-        <div id="batchMsg" class="note" aria-live="polite"></div>
-      </div>
-
-      <div id="srStatus" class="visually-hidden" aria-live="polite"></div>
-      <div id="result" style="margin-top:12px"></div>
-      <div id="welcome"></div>
-    </section>
-
-    <section class="meta-sec">
-      <details class="fb fb-general fold-card"><summary>回報問題</summary>
-        <form class="fbform">
-          <label class="wide">問題類型<select name="kind"></select></label>
-          <label class="wide">地點<input name="address" maxlength="100" placeholder="可不填，例：信義計畫區、某條路一帶"></label>
-          <label class="wide">說明<textarea name="detail" maxlength="500" rows="3" required placeholder="例：這一區的建物都畫錯了、手機版某個按鈕沒反應"></textarea></label>
-          <label class="wide">聯絡方式<input name="contact" maxlength="100" placeholder="可不填（需要確認時聯絡你）"></label>
-          <button type="submit">送出</button><span class="fbmsg hint" aria-live="polite"></span>
-          <div class="hint wide">樓層錯誤請先查詢該地址或點選建物，從結果卡片下方回報。</div>
-        </form>
-      </details>
-
-      <details id="statsFold" class="fold-card"><summary>各縣市涵蓋率</summary><div class="tbl-wrap"><table id="stats"><tbody><tr><td class="hint">展開載入各縣市統計…</td></tr></tbody></table></div></details>
-    </section>
-  </aside>
-
   <main id="mapWrap" aria-label="3D 建物地圖">
     <div id="map"></div>
     <div class="map-tools" id="mapTools">
       <button type="button" id="layerBtn" class="mbtn" popovertarget="layerPanel">圖層<span id="hzBadge" class="mchip" hidden></span></button>
       <button type="button" id="tiltBtn" class="mbtn" aria-pressed="true" aria-label="切換 2D 俯視與 3D 立體">3D</button>
-      <button type="button" id="mapSizeBtn" class="mbtn mob-only" aria-pressed="false">縮小地圖</button>
+      <button type="button" id="mapSizeBtn" class="mbtn mob-only" aria-pressed="false" hidden>展開地圖</button>
     </div>
     <div id="layerPanel" popover="auto">
       <div class="pop-head">
@@ -495,6 +480,106 @@
     <div id="mapLegend"><span class="leg-title">地上樓層（點建物看屬性）</span><div class="legend" id="legend"></div></div>
     <div id="bldgTip" aria-hidden="true" hidden></div>
   </main>
+
+  <header class="top-nav-float">
+    <a class="brand-link mob-brand" href="/" title="建物查詢平台">
+      <svg class="brand-mark" viewBox="0 0 28 28" width="22" height="22" aria-hidden="true"><path d="M14 2.8 23.2 7.8 14 12.8 4.8 7.8Z" fill="var(--bm-top)"/><path d="M4.8 10.1 12.8 14.5V25.2L4.8 20.8Z" fill="var(--bm-left)"/><path d="M23.2 10.1 15.2 14.5V25.2L23.2 20.8Z" fill="var(--bm-right)"/></svg>
+      <span>建物查詢平台</span>
+    </a>
+    <nav class="tnav-links" aria-label="其他頁面">
+      <a id="navStats" class="tnav-item" href="/stats">區域統計</a>
+      <a class="tnav-item" href="/about">資料來源</a>
+      <span class="tnav-sep" aria-hidden="true"></span>
+      <button type="button" class="tnav-item theme-btn">外觀</button>
+      <button type="button" id="moreBtn" class="tnav-item tnav-icon" popovertarget="moreMenu" aria-label="更多功能（涵蓋率與回報）" title="涵蓋率與問題回報">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+      </button>
+    </nav>
+  </header>
+
+  <div id="moreMenu" popover="auto">
+    <div class="pop-head">
+      <strong>涵蓋率與問題回報</strong>
+      <button type="button" class="pop-close" id="moreClose" popovertarget="moreMenu" popovertargetaction="hide" aria-label="關閉選單">×</button>
+    </div>
+    <details id="statsFold" class="fold-card"><summary>各縣市涵蓋率</summary><div class="tbl-wrap"><table id="stats"><tbody><tr><td class="hint">展開載入各縣市統計…</td></tr></tbody></table></div></details>
+    <details class="fb fb-general fold-card"><summary>回報問題</summary>
+      <form class="fbform">
+        <label class="wide">問題類型<select name="kind"></select></label>
+        <label class="wide">地點<input name="address" maxlength="100" placeholder="可不填，例：信義計畫區、某條路一帶"></label>
+        <label class="wide">說明<textarea name="detail" maxlength="500" rows="3" required placeholder="例：這一區的建物都畫錯了、手機版某個按鈕沒反應"></textarea></label>
+        <label class="wide">聯絡方式<input name="contact" maxlength="100" placeholder="可不填（需要確認時聯絡你）"></label>
+        <button type="submit">送出</button><span class="fbmsg hint" aria-live="polite"></span>
+        <div class="hint wide">樓層錯誤請先查詢該地址或點選建物，從詳情卡片下方回報。</div>
+      </form>
+    </details>
+    <div class="hint fb-redirect">目前建物的資料回報入口位於詳情卡片最下方。</div>
+    <div class="note" style="margin-top:10px">查門牌樓層、構造、年份與災害潛勢・非官方工具，結果僅供參考。</div>
+  </div>
+
+  <aside id="dock" aria-label="查詢與建物資訊">
+    <div class="search-card">
+      <div class="dock-head">
+        <h1 class="brand">
+          <a href="/" id="brandHome" class="brand-link" title="建物查詢平台">
+            <svg class="brand-mark" viewBox="0 0 28 28" width="24" height="24" aria-hidden="true"><path d="M14 2.8 23.2 7.8 14 12.8 4.8 7.8Z" fill="var(--bm-top)"/><path d="M4.8 10.1 12.8 14.5V25.2L4.8 20.8Z" fill="var(--bm-left)"/><path d="M23.2 10.1 15.2 14.5V25.2L23.2 20.8Z" fill="var(--bm-right)"/></svg>
+            <span>建物查詢平台</span>
+          </a>
+        </h1>
+        <button type="button" id="pickToggle" class="mode-btn" aria-pressed="false" aria-controls="pickBox" title="依縣市與路名選擇地址">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h14"/></svg>選擇地址
+        </button>
+        <button type="button" id="batchToggle" class="mode-btn" aria-pressed="false" aria-controls="batchBox" hidden>整批查詢</button>
+      </div>
+      <search>
+        <form id="f" autocomplete="off">
+          <label for="q" class="visually-hidden">地址、建案或地標</label>
+          <span class="qwrap">
+            <input id="q" type="text" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="sugg" placeholder="輸入地址、建案或地標">
+            <button type="button" id="qClear" aria-label="清除輸入" title="清除" hidden>×</button>
+          </span>
+          <button type="submit" id="qBtn" aria-label="查詢"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><span class="qbtn-txt">查詢</span></button>
+          <div id="sugg" role="listbox" aria-label="建議門牌" hidden></div>
+        </form>
+      </search>
+    </div>
+
+    <div class="quick-hint" aria-label="快速提示與範例查詢">
+      <span>點地圖建物，或試查：</span>
+      <button type="button" class="ex" data-q="臺中市西屯區市政路390號">市政路390號</button>
+      <button type="button" class="ex" data-q="台北101">台北101</button>
+      <button type="button" class="ex" data-q="台北之星">台北之星</button>
+    </div>
+
+    <div id="drawer">
+      <div id="pickBox" hidden>
+        <div class="panel-head">
+          <strong>依行政區選擇地址</strong>
+          <button type="button" class="close-btn" id="pickClose" aria-label="關閉選擇地址">×</button>
+        </div>
+        <div class="crumbs" id="crumbs"></div>
+        <input id="pickFilter" type="search" aria-label="篩選選項" placeholder="篩選（可不填）" hidden>
+        <div class="tiles" id="tiles"></div>
+        <div class="hint" id="pickHint" style="margin-top:6px"></div>
+      </div>
+
+      <div id="batchBox" hidden>
+        <div class="panel-head">
+          <strong>整批查詢</strong>
+          <button type="button" class="close-btn" id="batchClose" aria-label="關閉整批查詢">×</button>
+        </div>
+        <label id="drop">
+          <b class="desk-only">拖曳 Excel / CSV 到這裡</b><span class="desk-only">，或點擊選檔</span><b class="mob-only">點擊選擇 Excel / CSV 檔</b>
+          <span class="hint">自動找「地址」欄，回傳加上樓層欄位的 Excel<br>一次最多 2,000 筆、4 MB</span>
+          <input id="file" type="file" accept=".xlsx,.xls,.csv" aria-label="選擇要整批查詢的 Excel 或 CSV 檔">
+        </label>
+        <div id="batchMsg" class="note" aria-live="polite"></div>
+      </div>
+
+      <div id="srStatus" class="visually-hidden" aria-live="polite"></div>
+      <div id="result"></div>
+    </div>
+  </aside>
 </div>
 
 <script type="module">
@@ -682,10 +767,10 @@ function applyMapTheme(dark) {
 }
 addEventListener("themechange", e => applyMapTheme(e.detail.dark));
 if (MAP_OK) {
-  map.addControl(new maplibregl.NavigationControl());
+  map.addControl(new maplibregl.NavigationControl(), "bottom-right");
   const geo = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true, timeout: 10000 },
                                                 showAccuracyCircle: true });
-  map.addControl(geo);
+  map.addControl(geo, "bottom-right");
   geo.on("geolocate", () => navigator.sendBeacon?.("/api/event", "geolocate"));
   geo.on("geolocate", e => map.easeTo({ center: [e.coords.longitude, e.coords.latitude], zoom: 17 }));
   const geoBtn = map.getContainer().querySelector(".maplibregl-ctrl-geolocate");
@@ -693,19 +778,22 @@ if (MAP_OK) {
     .observe(geoBtn, { attributes: true, attributeFilter: ["disabled"] });
   geo.on("error", e => {
     const why = e.code === 1 ? "瀏覽器沒有允許本站使用位置資訊，可在網址列左側的設定開啟" : "暫時無法取得位置，請稍後再試";
-    document.getElementById("result").innerHTML = `<div class="note">${why}。</div>`;
+    showNotice(`${why}。`);
   });
 }
 window.map = map;
 
 // ── Popover 舊瀏覽器安全退回（原生支援 Popover API 時不做任何事） ──
 const layerBtn = document.getElementById("layerBtn"), layerPanel = document.getElementById("layerPanel");
+const moreBtn = document.getElementById("moreBtn"), moreMenu = document.getElementById("moreMenu");
 if (!Object.hasOwn(HTMLElement.prototype, "popover")) {
-  const closePop = () => layerPanel.classList.remove("open");
-  layerBtn.addEventListener("click", e => { e.stopPropagation(); layerPanel.classList.toggle("open"); });
-  document.getElementById("layerClose").addEventListener("click", closePop);
-  document.addEventListener("click", e => { if (!layerPanel.contains(e.target) && e.target !== layerBtn) closePop(); });
-  document.addEventListener("keydown", e => { if (e.key === "Escape") closePop(); });
+  for (const [btn, panel, closeId] of [[layerBtn, layerPanel, "layerClose"], [moreBtn, moreMenu, "moreClose"]]) {
+    const closePop = () => panel.classList.remove("open");
+    btn.addEventListener("click", e => { e.stopPropagation(); panel.classList.toggle("open"); });
+    document.getElementById(closeId).addEventListener("click", closePop);
+    document.addEventListener("click", e => { if (!panel.contains(e.target) && !btn.contains(e.target)) closePop(); });
+    document.addEventListener("keydown", e => { if (e.key === "Escape") closePop(); });
+  }
 }
 
 // ── 2D / 3D 視角切換與手機地圖高度切換 ──
@@ -725,10 +813,10 @@ if (MAP_OK) map.on("pitchend", syncTiltBtn);
 
 const mapSizeBtn = document.getElementById("mapSizeBtn"), mapWrap = document.getElementById("mapWrap");
 mapSizeBtn.addEventListener("click", () => {
-  const compact = mapWrap.classList.toggle("compact");
-  mapSizeBtn.setAttribute("aria-pressed", String(compact));
-  mapSizeBtn.textContent = compact ? "展開地圖" : "縮小地圖";
-  if (MAP_OK) setTimeout(() => map.resize(), 220);
+  const expanded = mapWrap.classList.toggle("expanded");
+  mapSizeBtn.setAttribute("aria-pressed", String(expanded));
+  mapSizeBtn.textContent = expanded ? "縮小地圖" : "展開地圖";
+  if (MAP_OK) setTimeout(() => map.resize(), 240);
 });
 
 // ── 縮放層級提示（zoom < 15.5 或建物達單次上限時提示放大） ──
@@ -922,16 +1010,69 @@ const ICONS = {
 };
 const ico = name => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
 
-// ── 首頁歡迎區（還沒查詢時顯示；有結果或切到其他分頁時由 CSS 隱藏） ──
-document.getElementById("welcome").innerHTML = `
-  <div class="wl-title">一個地址，看懂一棟建物<small>輸入門牌，或直接點地圖上的 3D 建物</small></div>
-  <div class="feat">
-    <div><span class="fi">${ico("building")}</span><b>樓層</b><span>地上、地下層數<wbr>與資料信心</span></div>
-    <div><span class="fi">${ico("layers")}</span><b>構造與屋齡</b><span>RC、鋼骨等構造，<wbr>完工年份與用途</span></div>
-    <div><span class="fi">${ico("shield")}</span><b>災害與消防</b><span>淹水、液化、斷層<wbr>與消防資源</span></div>
-    <div><span class="fi">${ico("chart")}</span><b>實價行情</b><span>同門牌成交紀錄<wbr>與區域單價走勢</span></div>
-  </div>
-  <div class="wl-cover">${ico("refresh")}<span>整合政府開放資料與 OpenStreetMap，每週自動更新</span></div>`;
+// ── 浮動抽屜狀態管理（全幅地圖優先；有詳情或開啟選擇地址時自動展開，按 × 立刻回滿版） ──
+const appEl = document.getElementById("app");
+const dockEl = document.getElementById("dock");
+const drawerEl = document.getElementById("drawer");
+const resultEl = document.getElementById("result");
+const pickBox = document.getElementById("pickBox");
+const batchBox = document.getElementById("batchBox");
+const pickToggle = document.getElementById("pickToggle");
+const batchToggle = document.getElementById("batchToggle");
+
+function mapPadding() {
+  if (NARROW.matches) return { top: 0, right: 0, bottom: 0, left: 0 };
+  const w = dockEl.offsetWidth || 384;
+  return { top: 20, right: 20, bottom: 20, left: w + 24 };
+}
+let prevHasResult = false;
+function syncDrawer() {
+  const hasPick = !pickBox.hidden;
+  const hasBatch = !batchBox.hidden;
+  const hasResult = resultEl.childElementCount > 0;
+  const open = hasPick || hasBatch || hasResult;
+  drawerEl.classList.toggle("open", open);
+  appEl.classList.toggle("has-drawer", open);
+  appEl.classList.toggle("has-pick", hasPick || hasBatch);
+  appEl.classList.toggle("has-result", hasResult);
+  appEl.classList.toggle("has-card-fb", !!resultEl.querySelector(".fb"));
+  pickToggle.setAttribute("aria-pressed", String(hasPick));
+  batchToggle.setAttribute("aria-pressed", String(hasBatch));
+  mapSizeBtn.hidden = !hasResult;
+  if (!hasResult) {
+    mapWrap.classList.remove("expanded");
+    mapSizeBtn.setAttribute("aria-pressed", "false");
+    mapSizeBtn.textContent = "展開地圖";
+  }
+  if (hasResult !== prevHasResult) {
+    prevHasResult = hasResult;
+    if (MAP_OK && NARROW.matches) setTimeout(() => map.resize(), 240);
+  }
+}
+function setDrawerMode(mode) {
+  pickBox.hidden = mode !== "pick";
+  batchBox.hidden = mode !== "batch";
+  if (mode === "pick" && !pickLoaded) loadPick();
+  syncDrawer();
+  if (mode === "pick" || mode === "batch") drawerEl.scrollTop = 0;
+}
+function clearResult(push = true) {
+  resultSeq++;
+  resultEl.replaceChildren();
+  setPin(null);
+  select("");
+  syncDrawer();
+  if (MAP_OK && mapReady && !NARROW.matches) {
+    map.easeTo({ padding: { top: 0, right: 0, bottom: 0, left: 0 }, duration: 250 });
+  }
+  if (push) syncPageUrl({}, "", "", "", true);
+  else { document.title = "建物查詢平台"; navStats.href = "/stats"; }
+}
+function showNotice(text) {
+  setDrawerMode("none");
+  resultEl.innerHTML = `<div class="err-bar" role="alert"><div class="note">${esc(text)}</div><button type="button" class="close-btn result-close" aria-label="關閉訊息">×</button></div>`;
+  syncDrawer();
+}
 
 // 樓層主視覺色塊：跟地圖圖例同一組顏色；淺色塊用深色圖示
 function floorTone(n) {
@@ -1111,23 +1252,25 @@ function confBadge(conf) {
 }
 
 function showLoading() {
-  document.getElementById("result").innerHTML = `<div class="card loading" aria-busy="true">
-    <progress aria-label="查詢中"></progress>
+  setDrawerMode("none");
+  resultEl.innerHTML = `<div class="card loading" aria-busy="true">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><progress aria-label="查詢中"></progress><button type="button" class="close-btn result-close" aria-label="取消查詢">×</button></div>
     <div class="skel lg"></div>
     <div class="skel"></div>
     <div class="skel short"></div>
   </div>`;
+  syncDrawer();
+  drawerEl.scrollTop = 0;
 }
 
 let resultSeq = 0;
 function showError(resp, seq) {
   return resp.json().catch(() => ({})).then(err => {
     if (seq !== resultSeq) return;
-    const text = err.detail || `查詢失敗（${resp.status}）`;
-    document.getElementById("result").innerHTML = `<div class="note" role="alert">${esc(text)}</div>`;
+    showNotice(err.detail || `查詢失敗（${resp.status}）`);
   });
 }
-const netError = () => { document.getElementById("result").innerHTML = `<div class="note" role="alert">連線失敗，請稍後再試</div>`; };
+const netError = () => showNotice("連線失敗，請稍後再試");
 
 function addrBarHtml(text, extraNote, queryForMap, lat, lon) {
   if (!text && lat == null) return "";
@@ -1181,8 +1324,9 @@ function renderCard(r, opts = {}) {
     : "";
   const areaLabel = r.town || r.county || "";
 
+  const closeBtn = `<button type="button" class="close-btn result-close" aria-label="關閉詳情" title="關閉詳情">×</button>`;
   return `<div class="card">
-    ${bldgName ? `<div class="bldg-head"><div class="bldg-name">${esc(bldgName)}</div></div>` : ""}
+    ${bldgName ? `<div class="bldg-head"><div class="bldg-name">${esc(bldgName)}</div>${closeBtn}</div>` : ""}
     <div class="card-top">
       <div class="floor-hero">
         <span class="floor-tile" style="--fc:${tone.bg};--fic:${tone.fg}">${ico("building")}</span>
@@ -1203,7 +1347,7 @@ function renderCard(r, opts = {}) {
           </button>
           <span class="copy-tip" role="status"></span>
         </span>
-        <button type="button" class="icon-btn again mob-only">重查</button>
+        ${bldgName ? "" : closeBtn}
       </div>
     </div>
     ${showRisk ? riskChipsHtml(r) : ""}
@@ -1262,15 +1406,18 @@ async function showBuilding(uid, fly = false) {
   syncPageUrl({ bldg: uid }, b.name || first || "建物詳情", b.county, b.town, fly !== "init" && fly !== "pop");
   if (fly && b.lon != null && b.lat != null) {
     const near = savedView && Math.hypot(savedView.center[0] - b.lon, savedView.center[1] - b.lat) < 0.005;
-    if (fly === "init") { if (!near) map.jumpTo({ center: [b.lon, b.lat], zoom: focusZoom(17.5), pitch: focusPitch() }); }
-    else map.flyTo({ center: [b.lon, b.lat], zoom: focusZoom(17.5), pitch: focusPitch() });
+    const target = { center: [b.lon, b.lat], zoom: focusZoom(17.5), pitch: focusPitch(), padding: mapPadding() };
+    if (fly === "init") { if (!near) map.jumpTo(target); }
+    else map.flyTo(target);
   }
-  document.getElementById("result").innerHTML = renderCard(b, { isBldg: true, bldg: b });
-  const cardEl = document.getElementById("result").querySelector(".card");
+  resultEl.innerHTML = renderCard(b, { isBldg: true, bldg: b });
+  const cardEl = resultEl.querySelector(".card");
   if (b.trades?.length) { cardEl.insertAdjacentHTML("beforeend", tradesHtml(b)); tradeChart(cardEl, b); }
   cardEl.insertAdjacentHTML("beforeend", riskHtml(b));
   cardEl.insertAdjacentHTML("beforeend", feedbackHtml({ normalized: addr, floors_above: b.floors_above }, uid));
-  cardEl.insertAdjacentHTML("beforeend", `<button type="button" class="again bottom-again mob-only">查詢其他地址</button>`);
+  cardEl.insertAdjacentHTML("beforeend", `<button type="button" class="primary-btn again bottom-again mob-only">查詢其他地址</button>`);
+  syncDrawer();
+  drawerEl.scrollTop = 0;
   hydrateAreaBar(cardEl, b);
   announce(`已載入建物：${b.name || first || ""}，地上 ${b.floors_above ?? "未知"} 層`);
 }
@@ -1303,35 +1450,40 @@ async function doLookup(q, via) {
   syncPageUrl({ q: fullQ }, fullQ, r.county, r.town, via !== "init" && via !== "pop");
   setPin(r.lon != null ? r : null);
   if (r.lon != null) {
-    const view = viewOf(r, bldg);
+    const view = { ...viewOf(r, bldg), padding: mapPadding() };
     const near = savedView && Math.hypot(savedView.center[0] - view.center[0], savedView.center[1] - view.center[1]) < 0.005;
     if (via === "init") { if (!near) map.jumpTo(view); }
     else map.flyTo(view);
   }
   select(uid);
-  document.getElementById("result").innerHTML = renderCard(r, { isBldg: false, bldg, noCoord });
-  const cardEl = document.getElementById("result").querySelector(".card");
+  resultEl.innerHTML = renderCard(r, { isBldg: false, bldg, noCoord });
+  const cardEl = resultEl.querySelector(".card");
   if (r.trades?.length) { cardEl.insertAdjacentHTML("beforeend", tradesHtml(r)); tradeChart(cardEl, r); }
   if (r.normalized && r.confidence !== "待確認") cardEl.insertAdjacentHTML("beforeend", riskHtml(r));
   if (r.normalized && r.confidence !== "待確認") cardEl.insertAdjacentHTML("beforeend", feedbackHtml(r));
-  cardEl.insertAdjacentHTML("beforeend", `<button type="button" class="again bottom-again mob-only">查詢其他地址</button>`);
+  cardEl.insertAdjacentHTML("beforeend", `<button type="button" class="primary-btn again bottom-again mob-only">查詢其他地址</button>`);
+  syncDrawer();
+  drawerEl.scrollTop = 0;
   hydrateAreaBar(cardEl, r);
   announce(`查詢完成：${fullQ}，地上 ${r.floors_above ?? "未知"} 層，信心${r.confidence || "無"}`);
-  if (NARROW.matches) {
-    document.getElementById("mapWrap").scrollIntoView({ behavior: "smooth", block: "start" });
-  } else if (via === "pick") {
-    cardEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  if (NARROW.matches && via !== "init") {
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
   if (r.confidence === "無" || r.confidence === "待確認") {
     const items = (await fetch(`/api/suggest?q=${encodeURIComponent(q)}`).then(x => x.ok ? x.json() : []).catch(() => []))
       .filter(x => x.kind !== "road" && x.text !== r.normalized);
-    if (items.length && seq === resultSeq) document.getElementById("result").insertAdjacentHTML("beforeend",
+    if (items.length && seq === resultSeq) resultEl.insertAdjacentHTML("beforeend",
       `<div class="didyou"><h2>你是不是要找</h2>${items.map(sgHtml).join("")}</div>`);
   }
 }
 
-// ── 範例快選 ──
-document.querySelector(".examples").addEventListener("click", e => {
+// ── 範例快選（未查詢時在輕量引導列；已開抽屜且聚焦空搜尋框時也在下拉顯示） ──
+const EXAMPLES = [
+  { text: "臺中市西屯區市政路390號", hint: "範例門牌（臺中七期）" },
+  { text: "台北101", hint: "範例地標（臺北信義）" },
+  { text: "台北之星", hint: "範例建案（臺北大安）" },
+];
+document.querySelector(".quick-hint").addEventListener("click", e => {
   const b = e.target.closest(".ex"); if (!b) return;
   const q = b.dataset.q;
   qEl.value = q; lastSubmitted = q; syncClear(); hideSugg();
@@ -1353,12 +1505,17 @@ function hideSugg() {
   qEl.setAttribute("aria-expanded", "false");
   qEl.removeAttribute("aria-activedescendant");
 }
-function renderSugg(items) {
+function renderSugg(items, heading = "") {
   suggItems = items; suggOn = -1;
-  suggEl.innerHTML = items.map(sgHtml).join("");
+  suggEl.innerHTML = (heading ? `<div class="sg-head">${esc(heading)}</div>` : "") + items.map(sgHtml).join("");
   suggEl.hidden = !items.length;
   qEl.setAttribute("aria-expanded", String(items.length > 0));
   qEl.removeAttribute("aria-activedescendant");
+}
+function showExampleSugg() {
+  if (!qEl.value.trim() && appEl.classList.contains("has-drawer")) {
+    renderSugg(EXAMPLES.map(x => ({ text: x.text, hint: x.hint, kind: "example" })), "試查範例（支援錯字、簡寫、地標或建案）");
+  }
 }
 let lastSubmitted = "";
 async function updateSugg() {
@@ -1389,7 +1546,12 @@ function chooseSugg(text, kind) {
 }
 const qClear = document.getElementById("qClear");
 const syncClear = () => { qClear.hidden = !qEl.value; };
-qEl.addEventListener("input", () => { syncClear(); clearTimeout(suggTimer); suggTimer = setTimeout(updateSugg, 250); });
+qEl.addEventListener("focus", showExampleSugg);
+qEl.addEventListener("input", () => {
+  syncClear(); clearTimeout(suggTimer);
+  if (!qEl.value.trim()) { hideSugg(); showExampleSugg(); return; }
+  suggTimer = setTimeout(updateSugg, 250);
+});
 qClear.addEventListener("click", () => {
   clearTimeout(suggTimer); suggSeq++; if (suggAbort) { suggAbort.abort(); suggAbort = null; }
   qEl.value = ""; lastSubmitted = ""; hideSugg(); syncClear(); qEl.focus();
@@ -1618,8 +1780,9 @@ function feedbackHtml(r, building = "") {
       <div class="hint wide">不知道正確資料也可以：什麼都不填直接送出，就是「標記這筆有誤」。</div>
     </form></details>`;
 }
-document.getElementById("result").addEventListener("click", e => {
-  if (e.target.closest(".again")) document.querySelector(".tabs").scrollIntoView({ behavior: "smooth", block: "start" });
+resultEl.addEventListener("click", e => {
+  if (e.target.closest(".result-close")) { clearResult(true); return; }
+  if (e.target.closest(".again")) { window.scrollTo({ top: 0, behavior: "smooth" }); qEl.focus({ preventScroll: true }); }
 });
 document.addEventListener("change", e => {
   if (e.target.name !== "kind") return;
@@ -1739,43 +1902,25 @@ document.getElementById("crumbs").addEventListener("click", e => {
 });
 filterEl.addEventListener("input", renderTiles);
 
-// ── 3 分頁（輸入地址｜選擇地址｜整批查詢）：完整 ARIA tablist 與方向鍵切換 ──
-const TABS = [
-  { key: "type", btn: document.getElementById("tabType"), panel: document.getElementById("typeBox") },
-  { key: "pick", btn: document.getElementById("tabPick"), panel: document.getElementById("pickBox") },
-  { key: "batch", btn: document.getElementById("tabBatch"), panel: document.getElementById("batchBox") },
-].filter(t => !t.btn.hidden);  // 暫停的分頁（整批查詢）不列入，上次停在那裡的人回到輸入地址
-function setTab(key, focusInput = false) {
-  if (!TABS.some(t => t.key === key)) key = "type";
-  for (const t of TABS) {
-    const on = t.key === key;
-    t.btn.setAttribute("aria-selected", String(on));
-    t.btn.tabIndex = on ? 0 : -1;
-    t.panel.hidden = !on;
-  }
-  if (key === "pick" && !pickLoaded) loadPick();
-  if (key === "type" && focusInput) qEl.focus();
-  try { localStorage.setItem("searchTab", key); } catch {}
+// ── 選擇地址／整批查詢切換與品牌重設 ──
+pickToggle.addEventListener("click", () => setDrawerMode(pickBox.hidden ? "pick" : "none"));
+document.getElementById("pickClose").addEventListener("click", () => setDrawerMode("none"));
+batchToggle.addEventListener("click", () => setDrawerMode(batchBox.hidden ? "batch" : "none"));
+document.getElementById("batchClose").addEventListener("click", () => setDrawerMode("none"));
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && (!pickBox.hidden || !batchBox.hidden)) setDrawerMode("none");
+});
+for (const link of document.querySelectorAll("#brandHome, .mob-brand")) {
+  link.addEventListener("click", e => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (appEl.classList.contains("has-drawer") || location.search) {
+      e.preventDefault();
+      setDrawerMode("none");
+      clearResult(true);
+      qEl.value = ""; lastSubmitted = ""; syncClear(); hideSugg();
+    }
+  });
 }
-const tablist = document.querySelector(".tabs");
-tablist.addEventListener("click", e => {
-  const btn = e.target.closest('[role="tab"]'); if (!btn) return;
-  const t = TABS.find(x => x.btn === btn);
-  if (t) setTab(t.key, true);
-});
-tablist.addEventListener("keydown", e => {
-  const cur = TABS.findIndex(x => x.btn === document.activeElement);
-  if (cur < 0) return;
-  let next = cur;
-  if (e.key === "ArrowRight") next = (cur + 1) % TABS.length;
-  else if (e.key === "ArrowLeft") next = (cur - 1 + TABS.length) % TABS.length;
-  else if (e.key === "Home") next = 0;
-  else if (e.key === "End") next = TABS.length - 1;
-  else return;
-  e.preventDefault();
-  setTab(TABS[next].key, false);
-  TABS[next].btn.focus();
-});
 
 // ── 地圖點選與 Hover 建物輕量預覽＋立體微亮回饋（零額外 API 請求） ──
 const bldgTip = document.getElementById("bldgTip");
@@ -1794,6 +1939,10 @@ if (MAP_OK) {
   map.on("click", "bldg", e => {
     hideTip();
     const p = e.features[0].properties;
+    // 若點到的建物剛好落在左側詳情抽屜會展開的範圍內，輕移鏡頭避免被卡片蓋住
+    if (!NARROW.matches && e.point.x < (dockEl.offsetWidth || 384) + 32) {
+      map.easeTo({ center: [e.lngLat.lng, e.lngLat.lat], padding: mapPadding(), duration: 280 });
+    }
     if (p.pillar) { qEl.value = p.addr; lastSubmitted = p.addr; syncClear(); doLookup(p.addr, "pillar"); }
     else showBuilding(p.uid);
   });
@@ -1839,18 +1988,14 @@ drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add(
 drop.addEventListener("dragleave", () => drop.classList.remove("over"));
 drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); e.dataTransfer.files[0] && upload(e.dataTransfer.files[0]); });
 
-// ── 初始狀態：支援分享連結（?q= 或 ?bldg=），無參數則依上次分頁（預設輸入地址） ──
-let savedTab = "type";
-try { savedTab = localStorage.getItem("searchTab") || "type"; } catch {}
+// ── 初始狀態：支援分享連結（?q= 或 ?bldg=），無參數則維持全幅地圖探索狀態 ──
 if (initQ) {
-  setTab("type", false);
   qEl.value = initQ; lastSubmitted = initQ; syncClear();
   doLookup(initQ, "init");
 } else if (initBldg) {
-  setTab(savedTab, false);
   showBuilding(initBldg, "init");
 } else {
-  setTab(savedTab, false);
+  syncDrawer();
   try { sessionStorage.removeItem("lastQueryUrl"); } catch {}
 }
 
@@ -1860,18 +2005,15 @@ window.addEventListener("popstate", () => {
   const q = p.get("q")?.trim();
   const bldg = p.get("bldg")?.trim();
   if (q) {
-    setTab("type", false);
+    setDrawerMode("none");
     qEl.value = q; lastSubmitted = q; syncClear(); hideSugg();
     doLookup(q, "pop");
   } else if (bldg) {
+    setDrawerMode("none");
     showBuilding(bldg, "pop");
   } else {
-    resultSeq++;
-    document.getElementById("result").replaceChildren();
-    setPin(null);
-    select("");
-    document.title = "建物查詢平台";
-    navStats.href = "/stats";
+    setDrawerMode("none");
+    clearResult(false);
   }
 });
 

@@ -2,17 +2,20 @@
 :root {
   color-scheme: light dark;
 
-  --bg-light: #f5f7fa;          --bg-dark: #0f172a;
+  --bg-light: #f4f8fa;          --bg-dark: #0f172a;
   --panel-light: #ffffff;       --panel-dark: #1e293b;
   --ink-light: #1e293b;         --ink-dark: #f1f5f9;
   --muted-light: #64748b;       --muted-dark: #94a3b8;
-  --line-light: #e2e8f0;        --line-dark: #334155;
-  --soft-light: #f1f5f9;        --soft-dark: #283548;
-  --accent-light: #2563eb;      --accent-dark: #60a5fa;
-  --accent-soft-light: #eff4ff; --accent-soft-dark: #1e3a5f;
-  --accent-ink-light: #ffffff;  --accent-ink-dark: #0f172a;
-  --hi-light: #15803d;          --hi-dark: #4ade80;
-  --hi-soft-light: #ecfdf5;     --hi-soft-dark: #133524;
+  --line-light: #dce6ee;        --line-dark: #334155;
+  --soft-light: #eff5f8;        --soft-dark: #263447;
+  --accent-light: #0077b5;      --accent-dark: #38bdf8;
+  --bm-top-light: #00b49d;      --bm-top-dark: #2dd4bf;
+  --bm-left-light: #0082c4;     --bm-left-dark: #38bdf8;
+  --bm-right-light: #00588a;    --bm-right-dark: #0284c7;
+  --accent-soft-light: #ebf7fc; --accent-soft-dark: #12364d;
+  --accent-ink-light: #ffffff;  --accent-ink-dark: #082032;
+  --hi-light: #00806d;          --hi-dark: #2dd4bf;
+  --hi-soft-light: #e6f7f4;     --hi-soft-dark: #0f3530;
   --mid-light: #b45309;         --mid-dark: #fbbf24;
   --mid-soft-light: #fffbeb;    --mid-soft-dark: #3a2a12;
   --lo-light: #b91c1c;          --lo-dark: #f87171;
@@ -20,7 +23,7 @@
   --parent-light: #94a3b8;      --parent-dark: #94a3b8;
   --risk-light: #dc2626;        --risk-dark: #f87171;
   --up-light: #b91c1c;          --up-dark: #f87171;
-  --down-light: #15803d;        --down-dark: #4ade80;
+  --down-light: #00806d;        --down-dark: #2dd4bf;
   --float-bg-light: rgba(255, 255, 255, .94);
   --float-bg-dark: rgba(30, 41, 59, .94);
   --tip-bg-light: rgba(15, 23, 42, .94);
@@ -34,6 +37,9 @@
   --line: var(--line-light);
   --soft: var(--soft-light);
   --accent: var(--accent-light);
+  --bm-top: var(--bm-top-light);
+  --bm-left: var(--bm-left-light);
+  --bm-right: var(--bm-right-light);
   --accent-soft: var(--accent-soft-light);
   --accent-ink: var(--accent-ink-light);
   --hi: var(--hi-light);
@@ -69,6 +75,9 @@
   --line: var(--line-dark);
   --soft: var(--soft-dark);
   --accent: var(--accent-dark);
+  --bm-top: var(--bm-top-dark);
+  --bm-left: var(--bm-left-dark);
+  --bm-right: var(--bm-right-dark);
   --accent-soft: var(--accent-soft-dark);
   --accent-ink: var(--accent-ink-dark);
   --hi: var(--hi-dark);
@@ -96,6 +105,9 @@
     --line: light-dark(var(--line-light), var(--line-dark));
     --soft: light-dark(var(--soft-light), var(--soft-dark));
     --accent: light-dark(var(--accent-light), var(--accent-dark));
+    --bm-top: light-dark(var(--bm-top-light), var(--bm-top-dark));
+    --bm-left: light-dark(var(--bm-left-light), var(--bm-left-dark));
+    --bm-right: light-dark(var(--bm-right-light), var(--bm-right-dark));
     --accent-soft: light-dark(var(--accent-soft-light), var(--accent-soft-dark));
     --accent-ink: light-dark(var(--accent-ink-light), var(--accent-ink-dark));
     --hi: light-dark(var(--hi-light), var(--hi-dark));
@@ -129,6 +141,9 @@ small { font-size: var(--fs-cap); }
 :where(h1, h2, h3, h4, summary, figcaption) { text-wrap: balance; }
 :where(p, li, dd, td, blockquote) { text-wrap: pretty; }
 a { color: var(--accent); }
+
+/* 頁首極簡幾何品牌標誌（三頁共用） */
+.brand-mark { display: block; flex: none; }
 
 /* 外觀鈕（theme.js 填「目前模式圖示＋外觀」；外框沿用各頁的 .nav-pill）與它的選單 */
 .theme-btn { font-family: inherit; cursor: pointer; white-space: nowrap; }

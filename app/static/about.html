@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <title>資料來源與授權 — 建物查詢平台</title>
 <script src="/theme.js?v=2"></script>
-<link rel="stylesheet" href="/common.css?v=4">
+<link rel="stylesheet" href="/common.css?v=7">
 <style>
   main { max-width: 860px; margin: 0 auto; padding: 0 16px 64px; }
   header.topbar { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 92%, transparent);
@@ -27,7 +27,7 @@
   .nav-pill { background: var(--soft); box-shadow: none; font-size: var(--fs-cap); padding: 5px 10px; }
   h1 { font-size: var(--fs-h1); line-height: 28px; margin: 0; display: flex; align-items: center; gap: 8px; }
   h1 a { display: inline-flex; align-items: center; }
-  h1 img { border-radius: 7px; display: block; }
+  h1 .brand-mark { width: 28px; height: 28px; }
   h2 { font-size: var(--fs-title); margin: 28px 0 8px; }
   p, li { font-size: var(--fs-body); line-height: 1.75; }
   .muted { color: var(--muted); font-size: var(--fs-cap); }
@@ -64,7 +64,7 @@
     .top-left { gap: 6px; min-width: 0; }
     .back-btn, .nav-pill { padding: 5px 8px; font-size: 12px; min-block-size: 30px; white-space: nowrap; }
     h1 { font-size: 16px; line-height: 24px; gap: 6px; white-space: nowrap; }
-    h1 img { width: 24px; height: 24px; }
+    h1 .brand-mark { width: 24px; height: 24px; }
     .table-wrap thead { display: none; }
     .table-wrap table, .table-wrap tbody, .table-wrap tr, .table-wrap td { display: block; }
     .table-wrap tr { padding: 10px 12px; border-bottom: 1px solid var(--line); }
@@ -86,7 +86,7 @@
   <header class="topbar">
     <div class="top-left">
       <a class="back-btn" href="/">← 返回查詢</a>
-      <h1><a href="/" aria-label="回查詢頁"><img src="/logo.png" alt="" width="28" height="28"></a>資料來源與授權</h1>
+      <h1><a href="/" aria-label="回查詢頁"><svg class="brand-mark" viewBox="0 0 28 28" width="26" height="26" aria-hidden="true"><path d="M14 2.8 23.2 7.8 14 12.8 4.8 7.8Z" fill="var(--bm-top)"/><path d="M4.8 10.1 12.8 14.5V25.2L4.8 20.8Z" fill="var(--bm-left)"/><path d="M23.2 10.1 15.2 14.5V25.2L23.2 20.8Z" fill="var(--bm-right)"/></svg></a>資料來源與授權</h1>
     </div>
     <div class="top-right">
       <a class="nav-pill" href="/stats">區域統計</a>
