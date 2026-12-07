@@ -148,3 +148,22 @@ def test_nested_outline_not_drawn_twice():
     city, drop = resolve_overlaps([("osm:half", 6, None, None, _sq(2.5e-4, 0, 20))], [("tc:b", 6, "臺中市建物圖", _sq(0, 0, 60))],
                                   set(), set(), "臺北市建照")
     assert len(city) == 1 and drop == set()
+
+
+def test_resolve_overlaps_confirmed_osm_overrides_tp():
+    # OSM 外框大半落在臺北建照裡，且實價與使照一致（confirmed）→ 優先改畫 OSM（避開建照套繪圖錯填鄰棟樓層）
+    city, drop = resolve_overlaps([("osm:a", 23, None, None, _sq(0, 0, 28))],
+                                  [("tp:1", 11, "臺北市建照套繪圖", _sq(0, 0, 30))],
+                                  set(), set(), "臺北市建照", confirmed={"osm:a"})
+    assert city == [] and drop == set()
+    # OSM 大外框橫跨鄰棟、只有一小部分落在建照裡（< 50%）→ 不能因為 confirmed 就蓋掉建照
+    city, drop = resolve_overlaps([("osm:big", 14, None, None, _sq(0, 0, 80))],
+                                  [("tp:2", 6, "臺北市建照套繪圖", _sq(4e-4, 0, 50))],
+                                  set(), set(), "臺北市建照", confirmed={"osm:big"})
+    assert [c[0] for c in city] == ["tp:2"]
+    # 框內仍有只靠 OSM 標註且差 1–2 層的分割塊（split）→ 仍保留建照，避免同一棟一半高一半低
+    north, south = shapely.box(-1.5e-4, 0, 1.5e-4, 1.5e-4), shapely.box(-1.5e-4, -1.5e-4, 1.5e-4, 0)
+    city, drop = resolve_overlaps([("osm:n", 19, None, None, north), ("osm:s", 20, None, None, south)],
+                                  [("tp:3", 20, "臺北市建照套繪圖", _sq(0, 0, 30))],
+                                  set(), set(), "臺北市建照", osm_only={"osm:n"}, confirmed={"osm:s"})
+    assert [c[0] for c in city] == ["tp:3"] and drop == {0, 1}

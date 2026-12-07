@@ -41,15 +41,17 @@ def _inter_area(a, b) -> float:
 
 
 def resolve_overlaps(osm: list[tuple], city_rows: list[tuple], modeled: set[str], trusted: set[str],
-                     tp_source: str, osm_only: set[str] = frozenset()) -> tuple[list[tuple], set[int]]:
+                     tp_source: str, osm_only: set[str] = frozenset(),
+                     confirmed: set[str] = frozenset()) -> tuple[list[tuple], set[int]]:
     """OSM 建物與市府外框重疊時決定畫哪個（地圖與 audit.py 共用）。
     osm：[(uid, floors, height, name, geom)]；city_rows：[(uid, floors, source, geom)]；
     modeled：有立體模型的 OSM uid；trusted：人工校正或有模型、一定要畫的 OSM uid；tp_source：臺北建照套繪圖的來源字首；
-    osm_only：樓層只有 OSM 標註（棟內門牌沒有實價、使照）的 OSM uid。
+    osm_only：樓層只有 OSM 標註（棟內門牌沒有實價、使照）的 OSM uid；
+    confirmed：棟內實價與使用執照樓層一致的 OSM uid（兩項獨立官方來源相符時優先於可能誤植樓層的建照外框）。
     回傳 (要畫的市府外框 [(uid, floors, geom)], 不畫的 OSM 索引)。
     - 臺中建物圖（對實價 53%）不如 OSM（70%）→ 畫 OSM。
-    - 臺北建照套繪圖（96%）比 OSM（64%）準 → 只有 OSM 最高樓層和建照一致、框內也沒有只靠 OSM 標註而差一兩層的
-      外框時才改畫 OSM；不一致時保留建照外框，
+    - 臺北建照套繪圖（96%）比 OSM（64%）準 → 只有 OSM 最高樓層和建照一致（或框內有 confirmed 建物）、
+      且框內沒有只靠 OSM 標註而差一兩層的外框時才改畫 OSM；不一致時保留建照外框，
       並拿掉大半落在框內的 OSM 建物（比建照高很多、外框又明顯較小的是裙樓上的塔樓，照畫）。"""
     import shapely
 
@@ -72,8 +74,12 @@ def resolve_overlaps(osm: list[tuple], city_rows: list[tuple], modeled: set[str]
                 split = f is not None and any(
                     osm[k][0] in osm_only and osm[k][1] is not None and 0 < abs(osm[k][1] - f) <= TOWER_MARGIN
                     and osm[k][4].area and a / osm[k][4].area >= 0.5 for k, a in inter.items())
+                # 框內大半落在建照裡的 OSM 建物，若實價與使用執照樓層一致，優先改畫 OSM（避開建照套繪圖錯填鄰棟樓層）
+                has_confirmed = not split and any(
+                    osm[k][0] in confirmed and osm[k][4].area and a / osm[k][4].area >= 0.5
+                    for k, a in inter.items())
                 if not str(src).startswith(tp_source) or (top == f and not split) \
-                        or any(osm[k][0] in trusted for k in inter):
+                        or has_confirmed or any(osm[k][0] in trusted for k in inter):
                     continue  # 改畫 OSM
                 if f is not None and f <= MINOR_PERMIT_FLOORS and top is not None and top > f + TOWER_MARGIN:
                     continue  # 增建小建照，改畫 OSM
