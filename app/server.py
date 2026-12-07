@@ -598,6 +598,27 @@ def _fc_response(feats: list[str], truncated: bool) -> Response:
     return Response(content=body, media_type="application/json")
 
 
+_NAME_RANK = "(n.source = 'alias')::INT * 1000000000 + (n.source = 'presale')::INT * 100000000 + n.n"
+
+
+def _hover_names(cur, box: list[float], osm_uids: list[str]) -> dict[str, str]:
+    """地圖 Hover 用的建案名稱，排序和 _project_name 一樣（人工別名 > 實價預售建案 > OSM 名稱）。
+    市府建物圖：畫面範圍內的門牌 → 建物；沒標名稱的 OSM 建物：door_osm。各一次批次查詢。"""
+    if not _has_table("bldg_names"):
+        return {}
+    out = dict(cur.execute(f"""
+        SELECT a.bldg_uid, arg_max(n.name, {_NAME_RANK}) FROM addresses a
+        JOIN bldg_names n USING (county, town, base)
+        WHERE a.bldg_uid IS NOT NULL AND a.lon BETWEEN ? AND ? AND a.lat BETWEEN ? AND ?
+        GROUP BY 1""", box).fetchall())
+    if osm_uids and _has_table("door_osm"):
+        out.update(cur.execute(f"""
+            SELECT o.osm_uid, arg_max(n.name, {_NAME_RANK}) FROM door_osm o
+            JOIN bldg_names n USING (county, town, base)
+            WHERE list_contains(?, o.osm_uid) GROUP BY 1""", [osm_uids]).fetchall())
+    return out
+
+
 @app.get("/api/buildings")
 def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxlat")):
     """地圖立體建物，OSM 建物（每棟分開）、市府建物圖、實價門牌方柱三種。
@@ -639,8 +660,21 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
         LIMIT {MAX_BUILDINGS + 1}
     """, box).fetchall()
     truncated = len(rows) > MAX_BUILDINGS
-    city, drop_osm = resolve_overlaps(osm, [(u, f, src, shapely.from_wkb(w)) for u, f, src, w in rows[:MAX_BUILDINGS]],
-                                      set(MODELS), trusted, TP_PERMIT_SOURCE, osm_only)
+    city_rows = [(u, f, src, shapely.from_wkb(w)) for u, f, src, w in rows[:MAX_BUILDINGS]]
+    city, drop_osm = resolve_overlaps(osm, city_rows, set(MODELS), trusted, TP_PERMIT_SOURCE, osm_only)
+    names = _hover_names(_cur(), box, [o[0] for i, o in enumerate(osm) if i not in drop_osm and not o[3]])
+    # OSM 蓋掉市府外框時，建案名稱常掛在被蓋掉那棟的門牌上（例：預售建案的代表門牌）→ 借重疊最多的那棟
+    named_city = [(names[u], g) for u, _, _, g in city_rows if u in names and g is not None and g.area]
+    ctree = shapely.STRtree([g for _, g in named_city]) if named_city else None
+    for i, (u, f, h, name, g) in enumerate(osm):
+        if name or u in names or ctree is None or i in drop_osm or not g.area:
+            continue
+        hit = [(shapely.intersection(g, named_city[int(j)][1]).area, int(j))
+               for j in ctree.query(g, predicate="intersects")]
+        best = max(hit, default=None)
+        if best and best[0] >= 0.5 * min(g.area, named_city[best[1]][1].area):
+            names[u] = named_city[best[1]][0]
+    osm = [(u, f, h, name or names.get(u), g) for u, f, h, name, g in osm]
     feats: list[str] = []
     # OSM 分棟（building:part）：分棟各用自己的高度畫，外框只畫扣掉分棟的部分；有手工模型的地標
     # 塔樓改畫模型、外框剩下的部分不畫
@@ -680,7 +714,7 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
                                    h=real_h.get(u) or extrude_height(f, h), name=name, src="osm"))
     for u, f, g in city:
         feats.append(_feature_json(len(feats), shapely.to_geojson(g), uid=u, floors=f,
-                                   h=f * FLOOR_M if f else None, src="city"))
+                                   h=f * FLOOR_M if f else None, name=names.get(u), src="city"))
     # 沒有任何外框的門牌：有實價總樓層就畫成小方柱
     # 門牌所在的 OSM 建物已經有樓層（會畫出來）才不畫方柱；樓層未知的 OSM 外框裡仍畫方柱
     in_osm = """AND NOT EXISTS (SELECT 1 FROM door_osm o JOIN osm_buildings ob ON ob.uid = o.osm_uid

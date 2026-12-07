@@ -433,3 +433,48 @@ def test_subdoor_fallback_and_borrowed_door_isolation(monkeypatch):
     finally:
         server._has_table.cache_clear()
         server._has_column.cache_clear()
+
+
+def test_api_buildings_hover_names(monkeypatch):
+    """地圖 Hover 的名稱和點開卡片一致：市府建物圖與沒標名稱的 OSM 建物，從 bldg_names 補建案名稱。"""
+    import json
+
+    import shapely
+
+    sq = shapely.to_wkb(shapely.box(121.501, 25.001, 121.502, 25.002))
+    sq2 = shapely.to_wkb(shapely.box(121.505, 25.005, 121.506, 25.006))
+    con = duckdb.connect()
+    con.execute("""CREATE TABLE buildings (uid VARCHAR, floors_above INT, source VARCHAR,
+                   minlon DOUBLE, maxlon DOUBLE, minlat DOUBLE, maxlat DOUBLE, wkb BLOB, annex BOOLEAN)""")
+    con.execute("INSERT INTO buildings VALUES ('tp:1', 20, 'city', 121.501, 121.502, 25.001, 25.002, ?, false)", [sq])
+    con.execute("""CREATE TABLE osm_buildings (uid VARCHAR, name VARCHAR, levels INT, trade_floors INT, permit_floors INT,
+                   curated_floors INT, curated_height DOUBLE, height DOUBLE,
+                   minlon DOUBLE, maxlon DOUBLE, minlat DOUBLE, maxlat DOUBLE, wkb BLOB)""")
+    con.execute("INSERT INTO osm_buildings VALUES ('osm:w1', NULL, 15, NULL, NULL, NULL, NULL, NULL, "
+                "121.505, 121.506, 25.005, 25.006, ?)", [sq2])
+    con.execute("CREATE TABLE addresses (county VARCHAR, town VARCHAR, base VARCHAR, lon DOUBLE, lat DOUBLE, bldg_uid VARCHAR)")
+    con.execute("INSERT INTO addresses VALUES ('臺北市', '松山區', '某路8號', 121.5015, 25.0015, 'tp:1')")
+    con.execute("CREATE TABLE door_osm (county VARCHAR, town VARCHAR, base VARCHAR, osm_uid VARCHAR)")
+    con.execute("INSERT INTO door_osm VALUES ('臺北市', '松山區', '某路1號', 'osm:w1')")
+    con.execute("CREATE TABLE door_trade (county VARCHAR, town VARCHAR, base VARCHAR, floors INT)")
+    con.execute("CREATE TABLE bldg_names (key VARCHAR, name VARCHAR, county VARCHAR, town VARCHAR, base VARCHAR, source VARCHAR, n INT)")
+    con.execute("""INSERT INTO bldg_names VALUES
+        ('a', 'OSM名', '臺北市', '松山區', '某路8號', 'osm', 99),
+        ('b', '預售名', '臺北市', '松山區', '某路8號', 'presale', 5),
+        ('c', '某建案', '臺北市', '松山區', '某路1號', 'presale', 3)""")
+    monkeypatch.setattr(server, "_cur", con.cursor)
+    server._has_table.cache_clear()
+    server._has_column.cache_clear()
+    try:
+        data = json.loads(api_buildings("121.50,25.00,121.51,25.01").body)
+        names = {f["properties"]["uid"]: f["properties"].get("name") for f in data["features"]}
+        assert names == {"tp:1": "預售名", "osm:w1": "某建案"}
+        # OSM 外框蓋掉市府外框、自己的門牌查不到名稱 → 借重疊那棟的
+        con.execute("DELETE FROM door_osm")
+        con.execute("UPDATE osm_buildings SET minlon = 121.501, maxlon = 121.502, minlat = 25.001, maxlat = 25.002, "
+                    "levels = 20, wkb = ?", [sq])
+        data = json.loads(api_buildings("121.50,25.00,121.51,25.01").body)
+        assert {f["properties"]["uid"]: f["properties"].get("name") for f in data["features"]} == {"osm:w1": "預售名"}
+    finally:
+        server._has_table.cache_clear()
+        server._has_column.cache_clear()
