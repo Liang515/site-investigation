@@ -98,13 +98,18 @@
   .bldg-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
     margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--soft); }
   .bldg-name { font-size: 17px; font-weight: 700; line-height: 1.35; letter-spacing: -.01em; color: var(--ink); }
-  .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-  .big { font-size: var(--fs-display); font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
-  .big small { font-size: var(--fs-body); font-weight: 500; color: var(--muted); margin-left: 4px; letter-spacing: 0; }
-  .big { white-space: nowrap; }
-  .hero-label { display: block; font-size: 11.5px; color: var(--muted); line-height: 1.3; margin-bottom: 2px; }
-  .subline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: var(--fs-cap); color: var(--muted); }
+  .card-top { display: flex; align-items: center; gap: 12px; }
+  .floor-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .floor-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
+  .floor-row-main { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; }
+  .big { font-size: 30px; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: -.025em; white-space: nowrap; }
+  .big small { font-size: var(--fs-body); font-weight: 600; color: var(--muted); margin-left: 3px; letter-spacing: 0; }
+  .hero-label { font-size: 12px; font-weight: 500; color: var(--muted); line-height: 1.25; white-space: nowrap; }
+  .below-meta { font-size: 13px; font-weight: 500; color: var(--muted); line-height: 1.2; white-space: nowrap;
+    padding-left: 10px; border-left: 1px solid var(--line); }
   .card-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+  .card-actions .icon-btn { padding: 3px 9px; min-block-size: 26px; font-size: 12px; }
+  .card-actions .close-btn { width: 26px; height: 26px; font-size: 18px; }
   .pill-link, .icon-btn { display: inline-flex; align-items: center; gap: 4px; background: var(--soft); color: var(--ink);
     border: 1px solid var(--line); padding: 4px 10px; font: inherit; font-size: var(--fs-cap); font-weight: 600; border-radius: 7px;
     text-decoration: none; min-inline-size: 28px; min-block-size: 28px; line-height: 1.35; cursor: pointer;
@@ -126,13 +131,13 @@
   .copy-button[data-failed] { border-color: var(--lo); color: var(--lo); }
 
   /* 信心標籤（顏色＋符號共同標示） */
-  .badge { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; font-size: var(--fs-cap); padding: 2px 8px; border-radius: 99px; font-weight: 600; border: 1px solid transparent; }
+  .badge { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; font-size: var(--fs-cap); padding: 3px 9px; border-radius: 99px; font-weight: 600; border: 1px solid transparent; line-height: 1.4; }
   .b-高 { background: var(--hi-soft); color: var(--hi); border-color: color-mix(in srgb, var(--hi) 30%, transparent); }
   .b-中 { background: var(--mid-soft); color: var(--mid); border-color: color-mix(in srgb, var(--mid) 30%, transparent); }
   .b-低, .b-無, .b-待確認 { background: var(--lo-soft); color: var(--lo); border-color: color-mix(in srgb, var(--lo) 30%, transparent); }
 
   /* 頂部風險摘要膠囊 */
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
   .chip { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: var(--fs-cap); font-weight: 600; padding: 3px 9px; border-radius: 99px; text-decoration: none; border: 1px solid transparent; line-height: 1.4; }
   .chip-danger { background: var(--lo-soft); color: var(--lo); border-color: color-mix(in srgb, var(--lo) 28%, transparent); }
   .chip-warn { background: var(--mid-soft); color: var(--mid); border-color: color-mix(in srgb, var(--mid) 30%, transparent); }
@@ -258,12 +263,12 @@
   .hint, .note, .fact .fs, .addr-txt { text-wrap: pretty; }
   .fact .fi, .sec-ico { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); flex: none; }
 
-  /* 樓層主視覺：色塊沿用地圖圖例的樓層色，搭配建物圖示 */
-  .floor-hero { display: flex; align-items: center; gap: 12px; }
-  .floor-tile { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 14px; background: var(--fc); color: var(--fic);
-    flex: none; }
-  .floor-tile .ico { width: 28px; height: 28px; stroke-width: 1.7; }
-  .big.unknown { font-size: 22px; color: var(--muted); }
+  /* 樓層主視覺：色塊沿用地圖圖例的樓層色，搭配幾何建築圖示 */
+  .floor-tile { display: grid; place-items: center; width: 50px; height: 50px; border-radius: 12px; background: var(--fc); color: var(--fic);
+    box-shadow: inset 0 0 0 1px rgba(15, 23, 42, .08); flex: none; }
+  [data-theme="dark"] .floor-tile { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); }
+  .floor-ico { width: 36px; height: 36px; display: block; }
+  .big.unknown { font-size: 21px; color: var(--muted); letter-spacing: 0; }
 
   .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
   .fact { display: flex; gap: 9px; align-items: flex-start; padding: 10px; border-radius: 9px; background: var(--panel); border: 1px solid var(--line); min-width: 0; }
@@ -396,6 +401,7 @@
   .mob-only { display: none; }
   @media (pointer: coarse) {
     .mbtn, .icon-btn, .ex { min-block-size: 36px; }
+    .card-actions .icon-btn, .card-actions .close-btn { min-block-size: 34px; min-inline-size: 34px; }
   }
   @media (max-width: 760px) {
     .map-msg { padding: 24px; }
@@ -992,7 +998,6 @@ const v = x => x == null || x === "" ? "—" : esc(x);
 
 // ── 內嵌 SVG 圖示（線條風格；不引入外部圖示庫，CSP 不用放行） ──
 const ICONS = {
-  building: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4M8 6h.01M12 6h.01M16 6h.01M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01"/>',
   layers: '<path d="m12 2 9 5-9 5-9-5 9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/>',
   calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
   home: '<path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/>',
@@ -1014,6 +1019,13 @@ const ICONS = {
   minus: '<path d="M5 12h14"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
 };
+// 樓層主視覺幾何雙體建築圖示（evenodd 鏤空窗格＋副棟半透明，深淺色階皆清晰飽滿）
+const FLOOR_ICON = `<svg class="floor-ico" viewBox="0 0 28 28" aria-hidden="true">`
+  + `<path fill="currentColor" fill-rule="evenodd" d="M5 2.5h10a1.5 1.5 0 0 1 1.5 1.5V24h-4.75v-3.5a.75.75 0 0 0-.75-.75H9a.75.75 0 0 0-.75.75V24H3.5V4A1.5 1.5 0 0 1 5 2.5Zm1.25 3.5h2.75v2.6H6.25ZM11 6h2.75v2.6H11ZM6.25 10.6H9v2.6H6.25Zm4.75 0h2.75v2.6H11ZM6.25 15.2H9v2.6H6.25Zm4.75 0h2.75v2.6H11Z"/>`
+  + `<path fill="currentColor" fill-opacity=".64" fill-rule="evenodd" d="M17.75 8.5H23A1.5 1.5 0 0 1 24.5 10v14h-6.75Zm2 2.75h2.65v2.35h-2.65Zm0 4.15h2.65v2.35h-2.65Zm0 4.15h2.65v2.35h-2.65Z"/>`
+  + `<rect x="2" y="24" width="24" height="1.5" rx=".75" fill="currentColor" fill-opacity=".88"/>`
+  + `</svg>`;
+
 const ico = name => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
 
 // ── 浮動抽屜狀態管理（全幅地圖優先；有詳情或開啟選擇地址時自動展開，按 × 立刻回滿版） ──
@@ -1222,7 +1234,7 @@ async function getDashboard(county, town) {
 // ── 頂部風險摘要膠囊（Above the fold 一眼掌握天然災害與 COPE 工廠／鐵皮重點） ──
 const NOT_IN_ZONE = "未在範圍內", NO_MAP = "此區無圖資";
 const isHit = x => x && x !== NOT_IN_ZONE && x !== NO_MAP;
-function riskChipsHtml(r) {
+function riskChipsHtml(r, leadHtml = "") {
   const chips = [];
   if (isHit(r.flood500)) {
     const sev = r.flood500 === "0.3-0.5" ? "chip-warn" : "chip-danger";
@@ -1248,6 +1260,7 @@ function riskChipsHtml(r) {
     const checked = [r.flood500, r.flood650, r.liquefaction, r.fault, r.landslide, r.debris].some(x => x === NOT_IN_ZONE);
     if (checked) chips.push(`<a class="chip chip-ok" href="#risk-detail">✓ 無已知災害潛勢</a>`);
   }
+  if (leadHtml) chips.unshift(leadHtml);
   return chips.length ? `<div class="chips" aria-label="災害潛勢與風險快覽">${chips.join("")}</div>` : "";
 }
 
@@ -1336,32 +1349,35 @@ function renderCard(r, opts = {}) {
   const areaLabel = r.town || r.county || "";
 
   const closeBtn = `<button type="button" class="close-btn result-close" aria-label="關閉詳情" title="關閉詳情">×</button>`;
+  const confHtml = confBadge(r.confidence);
+  const chipsBlock = showRisk ? riskChipsHtml(r, confHtml)
+    : (confHtml ? `<div class="chips" aria-label="資料信心">${confHtml}</div>` : "");
   return `<div class="card">
     ${bldgName ? `<div class="bldg-head"><div class="bldg-name">${esc(bldgName)}</div>${closeBtn}</div>` : ""}
     <div class="card-top">
-      <div class="floor-hero">
-        <span class="floor-tile" style="--fc:${tone.bg};--fic:${tone.fg}">${ico("building")}</span>
-        <div>
-        ${hasFloors ? `<span class="hero-label">地上樓層</span><div class="big">${esc(r.floors_above)}<small>層</small></div>` : `<div class="big unknown">樓層未知</div>`}
-        <div class="subline">
-          ${belowTxt ? `<span>${belowTxt}</span>` : ""}
-          ${confBadge(r.confidence)}
+      <span class="floor-tile" style="--fc:${tone.bg};--fic:${tone.fg}">${FLOOR_ICON}</span>
+      <div class="floor-body">
+        <div class="floor-row-top">
+          <span class="hero-label">${hasFloors ? "地上樓層" : "樓層資訊"}</span>
+          <div class="card-actions">
+            <span id="shareUrl" class="visually-hidden">${esc(shareUrl)}</span>
+            <span class="copy">
+              <button type="button" class="icon-btn copy-button" command="--copy" commandfor="shareUrl">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                複製連結
+              </button>
+              <span class="copy-tip" role="status"></span>
+            </span>
+            ${bldgName ? "" : closeBtn}
+          </div>
         </div>
+        <div class="floor-row-main">
+          ${hasFloors ? `<div class="big">${esc(r.floors_above)}<small>層</small></div>` : `<div class="big unknown">樓層未知</div>`}
+          ${belowTxt ? `<span class="below-meta">${belowTxt}</span>` : ""}
         </div>
-      </div>
-      <div class="card-actions">
-        <span id="shareUrl" class="visually-hidden">${esc(shareUrl)}</span>
-        <span class="copy">
-          <button type="button" class="icon-btn copy-button" command="--copy" commandfor="shareUrl">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-            複製連結
-          </button>
-          <span class="copy-tip" role="status"></span>
-        </span>
-        ${bldgName ? "" : closeBtn}
       </div>
     </div>
-    ${showRisk ? riskChipsHtml(r) : ""}
+    ${chipsBlock}
     ${addrHtml}
     ${r.note && !isBldg ? `<div class="note">${esc(r.note)}</div>` : ""}
     ${noCoord}
