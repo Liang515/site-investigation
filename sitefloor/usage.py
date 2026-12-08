@@ -5,7 +5,7 @@
 - lookup、lookup:via:<入口>、lookup:county:<縣市>、lookup:conf:<信心>、none:<縣市>（查不到樓層）
 - building（點地圖建物）、batch、batch_rows（整批查詢次數與筆數）
 - ev:<事件>（只發生在瀏覽器的動作：定位、開啟統計頁、查詢結果畫出價格圖；EVENTS 以外的名稱不收）
-網站：record() 背景送出、逾時就略過，不影響查詢。每週一由 Vercel Cron 呼叫 /api/cron/weekly 推播上週摘要。
+網站：record() 背景送出、逾時就略過，不影響查詢；只在 Vercel 正式站寫入（popularity.writable）。每週一由 Vercel Cron 呼叫 /api/cron/weekly 推播上週摘要。
 本機查看：uv run python -m sitefloor.usage [天數]    立即推播：uv run python -m sitefloor.usage --send
 """
 
@@ -18,7 +18,7 @@ from collections import Counter
 
 from sitefloor.popularity import PREFIX as POP_PREFIX
 from sitefloor.popularity import UID as POP_UID
-from sitefloor.popularity import config
+from sitefloor.popularity import config, writable
 
 PREFIX = "usage:"
 SENT_PREFIX = "usage-sent:"
@@ -58,7 +58,7 @@ def record_sync(fields: dict[str, int] | None = None, uid: str | None = None) ->
     """同步送出使用次數與建物熱度（供 FastAPI BackgroundTasks 呼叫，避免 serverless 背景執行緒被凍結）。"""
     cfg = config()
     cmds = _build_cmds(fields, uid)
-    if not cfg or not cmds:
+    if not cfg or not cmds or not writable():
         return
     try:
         _pipeline(cfg, cmds)
@@ -70,7 +70,7 @@ def record(fields: dict[str, int], uid: str | None = None) -> None:
     """今天的各項次數加上去（背景送出，不等結果）。沒有設定 Upstash 時什麼都不做。"""
     cfg = config()
     cmds = _build_cmds(fields, uid)
-    if not cfg or not cmds:
+    if not cfg or not cmds or not writable():
         return
 
     def send():

@@ -13,6 +13,7 @@ def test_incr_without_config_is_noop(monkeypatch, tmp_path):
 
 def test_only_building_uids_are_counted(monkeypatch):
     sent = []
+    monkeypatch.setenv("VERCEL_ENV", "production")
     monkeypatch.setattr(popularity, "config", lambda: ("https://x", "t"))
     monkeypatch.setattr(popularity, "_call", lambda cfg, *cmd, **kw: sent.append(cmd))
     monkeypatch.setattr(popularity.threading, "Thread", lambda target, daemon: type("T", (), {"start": lambda self: target()})())
@@ -34,3 +35,13 @@ def test_fetch_all_pages_through_scan(monkeypatch, tmp_path):
     monkeypatch.setattr(popularity, "_call", call)
     assert popularity.fetch_all() == {"osm:1": 3, "tp:2": 7}
     assert json.loads((tmp_path / "pop.json").read_text()) == {"osm:1": 3, "tp:2": 7}
+
+
+def test_incr_skipped_outside_production(monkeypatch):
+    sent = []
+    monkeypatch.setattr(popularity, "config", lambda: ("https://x", "t"))
+    monkeypatch.setattr(popularity, "_call", lambda cfg, *cmd, **kw: sent.append(cmd))
+    monkeypatch.setattr(popularity.threading, "Thread", lambda target, daemon: type("T", (), {"start": lambda self: target()})())
+    monkeypatch.delenv("VERCEL_ENV", raising=False)
+    popularity.incr("osm:1")
+    assert sent == []

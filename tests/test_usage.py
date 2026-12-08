@@ -26,6 +26,7 @@ def _fake_redis(monkeypatch):
         return out
 
     monkeypatch.setattr(usage, "config", lambda: ("https://x", "t"))
+    monkeypatch.setenv("VERCEL_ENV", "production")
     monkeypatch.setattr(usage, "_pipeline", pipeline)
     monkeypatch.setattr(usage.threading, "Thread", lambda target, daemon: type("T", (), {"start": lambda self: target()})())
     return store
@@ -76,6 +77,7 @@ def test_record_sync_batches_usage_and_popularity(monkeypatch):
     sent: list[list[list[str]]] = []
     monkeypatch.setattr(usage, "config", lambda: ("https://x", "t"))
     monkeypatch.setattr(usage, "today", lambda: dt.date(2026, 12, 2))
+    monkeypatch.setenv("VERCEL_ENV", "production")
     monkeypatch.setattr(usage, "_pipeline", lambda cfg, cmds, timeout=2.0: sent.append(cmds) or [1] * len(cmds))
     usage.record_sync({"building": 1}, uid="osm:123")
     assert len(sent) == 1
@@ -84,3 +86,19 @@ def test_record_sync_batches_usage_and_popularity(monkeypatch):
     sent.clear()
     usage.record_sync({"building": 1}, uid="bad uid")
     assert all(c[0] != "INCR" for c in sent[0])
+
+
+def test_local_runs_do_not_write(monkeypatch):
+    """本機開發或測試讀得到 .env.local 的正式金鑰，也不能寫進正式統計；只有 Vercel 正式站寫。"""
+    sent = []
+    monkeypatch.setattr(usage, "config", lambda: ("https://x", "t"))
+    monkeypatch.setattr(usage, "_pipeline", lambda cfg, cmds, timeout=2.0: sent.append(cmds))
+    monkeypatch.setattr(usage.threading, "Thread", lambda target, daemon: type("T", (), {"start": lambda self: target()})())
+    for env in (None, "preview", "development"):
+        if env:
+            monkeypatch.setenv("VERCEL_ENV", env)
+        else:
+            monkeypatch.delenv("VERCEL_ENV", raising=False)
+        usage.record({"lookup": 1}, "osm:1")
+        usage.record_sync({"lookup": 1}, "osm:1")
+    assert sent == []
