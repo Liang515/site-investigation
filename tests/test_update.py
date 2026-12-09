@@ -183,3 +183,16 @@ def test_plvr_current_batches_kept(monkeypatch, tmp_path):
         monkeypatch.setattr(update.dt, "date", fake)
         update.fetch_changed({"plvr_current": ("fetch", f"tok{day}")})
     assert [p.name for p in got] == ["current-20261101.zip", "current-20261111.zip"]
+
+
+def test_fetch_addr_skips_mislabelled_attachment():
+    """金門縣（2026-12）把欄位描述 xlsx 標成 CSV 放進資料集：副檔名和格式不符的附件不下載。"""
+    from sitefloor import fetch_addr
+
+    dist = [
+        {"resourceFormat": "XML", "resourceDescription": "金門縣門牌資料", "resourceDownloadUrl": "https://x/a.xml"},
+        {"resourceFormat": "CSV", "resourceDescription": "金門縣門牌資料", "resourceDownloadUrl": "https://x/a.csv"},
+        {"resourceFormat": "CSV", "resourceDescription": "金門縣門牌資料 描述", "resourceDownloadUrl": "https://x/a.xlsx "},
+    ]
+    fmt, picked = fetch_addr.pick_resources(dist)
+    assert fmt == "CSV" and [r["resourceDownloadUrl"] for r in picked] == ["https://x/a.csv"]

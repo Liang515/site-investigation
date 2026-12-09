@@ -38,6 +38,14 @@ def pick_resources(dist: list[dict]) -> tuple[str, list[dict]]:
         if picked:
             break
 
+    # 網址副檔名和標示格式不符的是附件（例：金門縣把欄位描述 xlsx 標成 CSV），不是門牌資料
+    def ext(res):
+        tail = res["resourceDownloadUrl"].strip().rsplit("/", 1)[-1]
+        return tail.rsplit(".", 1)[-1].upper() if "." in tail else ""
+
+    if fmt and any(ext(r) == fmt for r in picked):
+        picked = [r for r in picked if ext(r) in (fmt, "")]
+
     # 描述有「NNN年(M月)」時只取最新一版
     def ver(res):
         m = re.search(r"(\d{2,3})年(?:(\d{1,2})月)?", res["resourceDescription"])
