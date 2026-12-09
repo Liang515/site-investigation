@@ -515,6 +515,8 @@ def api_lookup(q: str, via: str | None = None, bg: BackgroundTasks = None):
     except HTTPException:
         bldg = None
     r["building"] = bldg
+    if uid:
+        _fill_from_building(r, uid)
     r["approx"] = _road_point(r) if r.get("lon") is None else None
     if not r.get("name"):
         tw = r.get("town") or ""
@@ -524,6 +526,27 @@ def api_lookup(q: str, via: str | None = None, bg: BackgroundTasks = None):
             bases += [a.removeprefix(tw) for a in bldg["addresses"] if a.startswith(tw)]
         r["name"] = _project_name(cur, r.get("county"), tw or None, list(dict.fromkeys(bases))) or (bldg.get("name") if bldg else None)
     return r
+
+
+def _fill_from_building(r: dict, uid: str) -> None:
+    """門牌自己沒有實價／使照時，屋齡、使用分區、用途改用同一棟其他門牌的（和點地圖建物看到的一致），
+    並標明「同棟」。只補空的欄位；借用附近別棟門牌或整棟只有這一個門牌時不補。"""
+    if all(r.get(k) is not None for k in ("year", "zoning", "usage")):
+        return
+    doors, note = _building_doors(uid, r.get("lon"), r.get("lat"))
+    if note or len(doors) < 2:
+        return
+    if r.get("year") is None:
+        a = building_attrs(_cur(), doors, floors=r.get("floors_above"))  # 只取總樓層和本門牌相同的實價
+        if a.get("year") is not None:
+            r["year"], r["year_kind"] = a["year"], f"{a.get('year_kind') or '年份'}（同棟）"
+    if r.get("zoning") is None or r.get("usage") is None:
+        risk = building_risk(_cur(), doors)
+        if r.get("zoning") is None and risk.get("zoning") is not None:
+            r["zoning"] = risk["zoning"]
+        if r.get("usage") is None and risk.get("usage") is not None:
+            r["usage"], r["usage_floors"] = risk["usage"], risk.get("usage_floors")
+            r["usage_source"] = f"同棟{risk.get('usage_source') or ''}"
 
 
 def _road_point(r: dict) -> dict | None:

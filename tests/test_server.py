@@ -544,3 +544,31 @@ def test_lookup_road_point_fallback(monkeypatch):
         assert server._road_point({**r, "town": None}) is None
     finally:
         server._has_table.cache_clear()
+
+
+def test_lookup_fills_year_zoning_from_same_building(monkeypatch):
+    # 門牌自己沒有實價時，屋齡、使用分區、用途改用同一棟其他門牌的，並標明「同棟」；自己有的不蓋掉
+    doors = [("臺中市", "西屯區", "某路1號", 120.6), ("臺中市", "西屯區", "某路3號", 120.6)]
+    monkeypatch.setattr(server, "_building_doors", lambda uid, lon, lat: (doors, None))
+    monkeypatch.setattr(server, "building_attrs", lambda cur, d, floors=None: {"year": 2010, "year_kind": "建築完成年"})
+    monkeypatch.setattr(server, "building_risk", lambda cur, d: {
+        "zoning": "商業區", "usage": "辦公用", "usage_floors": None, "usage_source": "實價登錄"})
+    monkeypatch.setattr(server, "_cur", lambda: None)
+
+    r = {"year": None, "zoning": None, "usage": None, "floors_above": 38, "lon": 120.6, "lat": 24.1}
+    server._fill_from_building(r, "osm:1")
+    assert (r["year"], r["year_kind"]) == (2010, "建築完成年（同棟）")
+    assert (r["zoning"], r["usage"], r["usage_source"]) == ("商業區", "辦公用", "同棟實價登錄")
+
+    own = {"year": 1999, "year_kind": "建築完成年", "zoning": "住宅區", "usage": "住家用", "floors_above": 5}
+    server._fill_from_building(own, "osm:1")
+    assert (own["year"], own["zoning"], own["usage"]) == (1999, "住宅區", "住家用")
+
+    # 借用附近別棟門牌、或整棟只有自己一個門牌時不帶入
+    monkeypatch.setattr(server, "_building_doors", lambda uid, lon, lat: (doors[:1], None))
+    lone = {"year": None, "zoning": None, "usage": None}
+    server._fill_from_building(lone, "osm:1")
+    assert lone["year"] is None and lone["zoning"] is None
+    monkeypatch.setattr(server, "_building_doors", lambda uid, lon, lat: (doors, "這棟建物沒有門牌"))
+    server._fill_from_building(lone, "osm:1")
+    assert lone["year"] is None and lone["zoning"] is None
