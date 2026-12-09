@@ -40,7 +40,7 @@
     display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
   .search-card { pointer-events: auto; background: var(--float-bg); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
     border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--float-shadow); padding: 10px 12px;
-    display: flex; flex-direction: column; gap: 8px; flex: none; }
+    display: flex; flex-direction: column; gap: 8px; flex: none; position: relative; z-index: 2; }
   .dock-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
   h1.brand { font-size: 15.5px; line-height: 24px; margin: 0; font-weight: 700; display: flex; align-items: center; }
   .mode-btn { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 7px; border: 1px solid transparent;
@@ -165,6 +165,8 @@
   .risk h4 { margin: 14px 0 0; padding-bottom: 5px; border-bottom: 1px solid var(--soft); }
   .risk dl { margin-top: 4px; }
   .ufl { font-size: var(--fs-cap); color: var(--muted); margin-top: 4px; line-height: 1.6; }
+  .ufl-fold { margin-top: 4px; }
+  .ufl-fold summary { font-size: var(--fs-cap); color: var(--accent); cursor: pointer; }
   .rz { color: var(--lo); font-weight: 600; } .rc { color: var(--accent); font-weight: 600; } .rn { color: var(--muted); } .rx { color: var(--muted); }
   .addrs-fold { margin-top: 12px; }
   .addrs { font-size: var(--fs-cap); color: var(--muted); max-height: 150px; overflow-y: auto; margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--soft); line-height: 1.75; }
@@ -240,6 +242,8 @@
   .sg .dot { color: var(--hi); }
   .didyou { padding: 0 16px 16px; }
   .didyou .sg { border: 1px solid var(--line); border-radius: 8px; margin-top: 4px; }
+  .nf-card .note { margin: 6px 0 0; }
+  .nf-card .didyou { padding: 10px 0 0; }
   #pickFilter { width: 100%; padding: 7px 12px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px; }
 
   .fb { margin-top: 14px; }
@@ -267,6 +271,8 @@
   .floor-tile { display: grid; place-items: center; width: 50px; height: 50px; border-radius: 12px; background: var(--fc); color: var(--fic);
     box-shadow: inset 0 0 0 1px rgba(15, 23, 42, .08); flex: none; }
   [data-theme="dark"] .floor-tile { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); }
+  .floor-tile.unknown { --fc: #cbd5e1; --fic: #334155; }
+  [data-theme="dark"] .floor-tile.unknown { --fc: #64748b; --fic: #f1f5f9; }
   .floor-ico { width: 36px; height: 36px; display: block; }
   .big.unknown { font-size: 21px; color: var(--muted); letter-spacing: 0; }
 
@@ -558,7 +564,7 @@
 
     <div class="quick-hint" aria-label="快速提示與範例查詢">
       <span>點地圖建物，或試查：</span>
-      <button type="button" class="ex" data-q="臺中市西屯區市政路390號">市政路390號</button>
+      <button type="button" class="ex" data-q="臺中市西屯區市政路386號">市政路386號</button>
       <button type="button" class="ex" data-q="台北101">台北101</button>
       <button type="button" class="ex" data-q="台北之星">台北之星</button>
     </div>
@@ -1095,10 +1101,10 @@ function showNotice(text) {
 // 樓層主視覺色塊：跟地圖圖例同一組顏色；淺色塊用深色圖示
 function floorTone(n) {
   const f = Number(n);
-  if (!Number.isFinite(f) || f < 1) return { bg: isDark() ? "#64748b" : "#cbd5e1", fg: isDark() ? "#f1f5f9" : "#334155" };
+  if (!Number.isFinite(f) || f < 1) return { style: "", cls: " unknown" };  // 顏色交給 CSS，切換深淺色時會跟著變
   let bg = RAMP[0][1];
   for (const [min, c] of RAMP) if (f >= min) bg = c;
-  return { bg, fg: f < 6 ? "#1e3a5f" : "#ffffff" };
+  return { style: `--fc:${bg};--fic:${f < 6 ? "#1e3a5f" : "#ffffff"}`, cls: "" };
 }
 const srStatus = document.getElementById("srStatus");
 let lastSr = "";
@@ -1191,8 +1197,16 @@ if ("CommandEvent" in window) {
 const NARROW = matchMedia("(max-width: 760px)");
 const focusZoom = desk => NARROW.matches ? 17 : desk;
 const focusPitch = () => NARROW.matches ? 45 : 55;
+// 高樓：鏡頭稍微拉遠、壓低傾角，選中的建物才不會塞滿畫面看不到周邊。
+// 30 多層拉遠 0.75 級、傾角少 20 度；只有 60 層以上的超高樓才拉遠到 1.5 級（範圍變大會多載入建物）
+const tallView = (view, floors) => {
+  const f = Number(floors) || 0;
+  if (f <= 12) return view;
+  const t = Math.log2(f / 12) / 1.5;  // 12 層 0、34 層 1、101 層約 2
+  return { ...view, zoom: view.zoom - 0.75 * Math.min(2, t), pitch: view.pitch - 20 * Math.min(1, t) };
+};
 function viewOf(door, bldg) {
-  const view = { center: [door.lon, door.lat], zoom: focusZoom(18), pitch: focusPitch() };
+  const view = tallView({ center: [door.lon, door.lat], zoom: focusZoom(18), pitch: focusPitch() }, bldg?.floors_above ?? door.floors_above);
   if (!bldg || bldg.lon == null) return view;
   const k = Math.cos(door.lat * Math.PI / 180);
   const dx = (bldg.lon - door.lon) * k, dy = bldg.lat - door.lat;
@@ -1306,6 +1320,15 @@ function addrBarHtml(text, extraNote, queryForMap, lat, lon) {
   </div>`;
 }
 
+// 各樓層用途：3 行以內直接列，超過就收起來（超高樓可能有近十行，卡片會被拉很長）
+function uflHtml(text) {
+  if (!text) return "";
+  const rows = text.split("；").map(x => `<div>${esc(x)}</div>`).join("");
+  const n = text.split("；").length;
+  return n <= 3 ? `<div class="ufl">${rows}</div>`
+    : `<details class="ufl-fold"><summary>展開各樓層用途（${n} 項）</summary><div class="ufl">${rows}</div></details>`;
+}
+
 // ── 整合後的主結果卡片（突出建物／建案名稱、卡片式地址與按鈕、消除原始超連結感） ──
 function renderCard(r, opts = {}) {
   const { isBldg = false, bldg = null, noCoord = "" } = opts;
@@ -1355,7 +1378,7 @@ function renderCard(r, opts = {}) {
   return `<div class="card">
     ${bldgName ? `<div class="bldg-head"><div class="bldg-name">${esc(bldgName)}</div>${closeBtn}</div>` : ""}
     <div class="card-top">
-      <span class="floor-tile" style="--fc:${tone.bg};--fic:${tone.fg}">${FLOOR_ICON}</span>
+      <span class="floor-tile${tone.cls}" style="${tone.style}">${FLOOR_ICON}</span>
       <div class="floor-body">
         <div class="floor-row-top">
           <span class="hero-label">${hasFloors ? "地上樓層" : "樓層資訊"}</span>
@@ -1389,14 +1412,14 @@ function renderCard(r, opts = {}) {
     </div>
     ${r.year_kind === "建照年" ? `<div class="note">屋齡依建照年：臺北市建照套繪圖只收民國 90 年後的建照；舊建物改建、增建也會領新建照，不一定是興建年。</div>` : ""}
     <dl>
-      ${showRisk ? `<dt>主要用途</dt><dd>${v(r.usage)}${r.usage_source ? ` <small class="rx">（${esc(r.usage_source)}）</small>` : ""}${r.usage_floors ? `<div class="ufl">${r.usage_floors.split("；").map(x => `<div>${esc(x)}</div>`).join("")}</div>` : ""}</dd>
+      ${showRisk ? `<dt>主要用途</dt><dd>${v(r.usage)}${r.usage_source ? ` <small class="rx">（${esc(r.usage_source)}）</small>` : ""}${uflHtml(r.usage_floors)}</dd>
       ${unitRow ? `<dt>使用分區</dt><dd>${v(r.zoning)}</dd>` : ""}` : ""}
       ${showRisk || unitRow ? `<dt>資料來源</dt><dd>${v(r.source)}${r.level ? ` <small class="rx">（${esc(r.level)}）</small>` : ""}</dd>` : ""}
       ${r.t_n != null ? `<dt>實價筆數</dt><dd>${v(r.t_n)}</dd>` : ""}
       ${bldg && bldg.n_units ? `<dt>同棟門牌</dt><dd>${esc(bldg.n_units)} 個</dd>` : ""}
     </dl>
     ${areaLink ? `<a class="area-bar" id="areaBar" href="${areaLink}"><span>${esc(areaLabel)}區域概況</span><span class="area-go">區域統計 ›</span></a>` : ""}
-    ${bldg && bldg.note ? `<div class="note">${bldg.osm ? "OSM 建物：" : ""}${esc(bldg.note)}</div>` : ""}
+    ${bldg && bldg.note && bldg.note !== bldgName ? `<div class="note">${bldg.osm ? "OSM 建物：" : ""}${esc(bldg.note)}</div>` : ""}
     ${bldg && String(bldg.source || "").includes("建照套繪") ? `<div class="note">臺北市建照套繪圖是一張建照一個外框，只記最高樓層；同一張建照裡較低的部分（裙樓、附屬建物等）也會被畫成同樣高度。</div>` : ""}
     ${bldg && bldg.addresses?.length ? `<details class="addrs-fold fold-card"><summary>查看同棟門牌（顯示 ${bldg.addresses.length}${bldg.n_units > bldg.addresses.length ? ` / 共 ${bldg.n_units}` : ""} 筆）</summary><div class="addrs">${bldg.addresses.map(esc).join("<br>")}</div></details>` : ""}
   </div>`;
@@ -1433,7 +1456,7 @@ async function showBuilding(uid, fly = false) {
   syncPageUrl({ bldg: uid }, b.name || first || "建物詳情", b.county, b.town, fly !== "init" && fly !== "pop");
   if (fly && b.lon != null && b.lat != null) {
     const near = savedView && Math.hypot(savedView.center[0] - b.lon, savedView.center[1] - b.lat) < 0.005;
-    const target = { center: [b.lon, b.lat], zoom: focusZoom(17.5), pitch: focusPitch(), padding: mapPadding() };
+    const target = tallView({ center: [b.lon, b.lat], zoom: focusZoom(17.5), pitch: focusPitch(), padding: mapPadding() }, b.floors_above);
     if (fly === "init") { if (!near) map.jumpTo(target); }
     else map.flyTo(target);
   }
@@ -1491,6 +1514,23 @@ async function doLookup(q, via) {
     else map.flyTo(view);
   }
   select(uid);
+  // 查無門牌（沒樓層、沒建物、沒門牌座標）：只顯示一行說明和「你是不是要找」，不畫空白欄位與災害區塊
+  if (r.confidence === "無" && r.lon == null && r.floors_above == null && !uid) {
+    const items = (await fetch(`/api/suggest?q=${encodeURIComponent(q)}`).then(x => x.ok ? x.json() : []).catch(() => []))
+      .filter(x => x.kind !== "road" && x.text !== r.normalized);
+    if (seq !== resultSeq) return;
+    const where = r.approx ? `地圖先移到${esc(r.town || r.county || "")}${r.approx.road ? `${esc(r.approx.road)}一帶` : ""}的概略位置。` : "";
+    resultEl.innerHTML = `<div class="card nf-card">
+      <div class="bldg-head"><div class="bldg-name">查無此門牌</div><button type="button" class="close-btn result-close" aria-label="關閉詳情" title="關閉詳情">×</button></div>
+      <p class="note">找不到「${esc(fullQ)}」。請確認縣市、路名與門牌號碼${where ? `；${where}` : "。"}</p>
+      ${items.length ? `<div class="didyou"><h2>你是不是要找</h2>${items.map(sgHtml).join("")}</div>` : ""}
+      <button type="button" class="primary-btn again bottom-again mob-only">查詢其他地址</button>
+    </div>`;
+    syncDrawer();
+    drawerEl.scrollTop = 0;
+    announce(`查無此門牌：${fullQ}${items.length ? `，有 ${items.length} 個相近的門牌` : ""}`);
+    return;
+  }
   resultEl.innerHTML = renderCard(r, { isBldg: false, bldg, noCoord });
   const cardEl = resultEl.querySelector(".card");
   if (r.trades?.length) { cardEl.insertAdjacentHTML("beforeend", tradesHtml(r)); tradeChart(cardEl, r); }
@@ -1514,7 +1554,7 @@ async function doLookup(q, via) {
 
 // ── 範例快選（未查詢時在輕量引導列；已開抽屜且聚焦空搜尋框時也在下拉顯示） ──
 const EXAMPLES = [
-  { text: "臺中市西屯區市政路390號", hint: "範例門牌（臺中七期）" },
+  { text: "臺中市西屯區市政路386號", hint: "範例門牌（臺中七期）" },
   { text: "台北101", hint: "範例地標（臺北信義）" },
   { text: "台北之星", hint: "範例建案（臺北大安）" },
 ];

@@ -74,6 +74,7 @@ class Suggester:
         rows = con.execute("SELECT county, town, road, n FROM roads").fetchall()
         self.roads = rows
         self.names = [r[2] for r in rows]
+        self.name_set = set(self.names)
 
     def _roads(self, q: str, county: str, town: str, k: int = 5) -> list[tuple[tuple, str]]:
         """回傳 [(roads 列, 比對方式)]，依相似度排序。"""
@@ -110,6 +111,19 @@ class Suggester:
                 out.append((self.roads[i], how))
             if len(out) >= k:
                 break
+        return out
+
+    def _typo_names(self, q: str, county: str, town: str) -> list[str]:
+        """和 q 差一兩個字的所有路名（不限前 5 名），門牌太少的不列。"""
+        if len(q) < 3:
+            return []
+        cutoff = 1 if len(q) < 6 else 2
+        out = []
+        for name, d, i in process.extract(q, self.names, scorer=Levenshtein.distance, score_cutoff=cutoff, limit=None):
+            county_i, town_i, _, n = self.roads[i]
+            ok = (not county or county_i == county) and (not town or town_i == town)
+            if d and ok and n >= FUZZY_MIN_DOORS and name not in out:
+                out.append(name)
         return out
 
     def suggest(self, con: duckdb.DuckDBPyConnection, text: str, limit: int = 8) -> list[dict]:
@@ -169,30 +183,40 @@ class Suggester:
                 h = hint or ("" if exact else f"沒有 {door_label(qlane, num, sub, False)}，最接近的門牌")
                 out.append({"text": f"{head}{base}", "kind": "door", "has": has, "hint": h, "exact": bool(exact)})
         if num is not None and not fix:
-            out += self._exact_elsewhere(con, a, qroad, qlane, num, sub, {x["text"] for x in out})
+            # 打的路名不存在（錯字）時，所有相近路名都找完全相符的門牌：「市正路390號」→ 市政路390號，
+            # 不會因為前 5 名被很多區都有的「中正路」佔滿而漏掉
+            roads = {qroad: ""}
+            if qroad not in self.name_set:
+                roads |= {n: f"路名相近：{qroad}→{n}" for n in self._typo_names(qroad, a.county, a.town or "")}
+            out += self._exact_elsewhere(con, a, roads, qlane, num, sub, {x["text"] for x in out})
         return out
 
     @staticmethod
-    def _exact_elsewhere(con, a, road, lane, num, sub, seen) -> list[dict]:
+    def _exact_elsewhere(con, a, roads: dict[str, str], lane, num, sub, seen) -> list[dict]:
         """路名完全相同的區很多時（中正路 181 個區），_roads 只取門牌最多的前 5 個；
-        門牌少的區（臺北市中正區仁愛路一段）有完全相符的門牌也要列出，一次查所有區。"""
-        base = road + door_label(lane, num, sub, False)
-        where = "base = ?" + (" AND county = ?" if a.county else "") + (" AND town = ?" if a.town else "")
-        args = [base] + [x for x in (a.county, a.town) if x]
+        門牌少的區（臺北市中正區仁愛路一段）有完全相符的門牌也要列出，一次查所有區。
+        roads＝{路名: 提示}；多個路名時各路名輪流排，每條路都排得進前幾名。"""
+        hints = {road + door_label(lane, num, sub, False): h for road, h in roads.items()}
+        marks = ", ".join("?" * len(hints))
+        where = f"base IN ({marks})" + (" AND county = ?" if a.county else "") + (" AND town = ?" if a.town else "")
+        args = [*hints] + [x for x in (a.county, a.town) if x]
         rows = con.execute(
             f"""
-            SELECT d.county, d.town, t.base IS NOT NULL FROM (
-                SELECT DISTINCT county, town FROM addresses WHERE {where}
-                UNION SELECT county, town FROM door_trade WHERE {where}) d
-            LEFT JOIN door_trade t ON t.county = d.county AND t.town = d.town AND t.base = ?
+            SELECT d.county, d.town, d.base, t.base IS NOT NULL FROM (
+                SELECT DISTINCT county, town, base FROM addresses WHERE {where}
+                UNION SELECT county, town, base FROM door_trade WHERE {where}) d
+            LEFT JOIN door_trade t ON t.county = d.county AND t.town = d.town AND t.base = d.base
             WHERE d.town IS NOT NULL ORDER BY d.county, d.town""",
-            args * 2 + [base],
+            args * 2,
         ).fetchall()
-        return [
-            {"text": f"{c}{t}{base}", "kind": "door", "has": has, "hint": "", "exact": True}
-            for c, t, has in rows
-            if f"{c}{t}{base}" not in seen
-        ]
+        order, nth, out = list(hints), {}, []
+        for c, t, base, has in rows:
+            if f"{c}{t}{base}" in seen:
+                continue
+            nth[base] = nth.get(base, -1) + 1
+            item = {"text": f"{c}{t}{base}", "kind": "door", "has": has, "hint": hints[base], "exact": True}
+            out.append((nth[base], order.index(base), item))
+        return [x for _, _, x in sorted(out, key=lambda x: x[:2])]
 
     @staticmethod
     def _doors(con, county, town, road, lane) -> list[tuple[int, int, bool, str, bool]]:

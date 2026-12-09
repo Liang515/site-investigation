@@ -41,3 +41,24 @@ def test_exact_door_beyond_top_roads():
     )
     got = [x["text"] for x in Suggester(con).suggest(con, "仁愛路1段17號")]
     assert "臺北市中正區仁愛路一段17號" in got
+
+
+def test_typo_road_keeps_less_common_name():
+    # 錯字「某正路」同時像「中正路」（很多區、門牌多）和「某政路」（一個區）；
+    # 中正路不能佔滿名額，某政路上完全相符的門牌也要列出
+    import duckdb
+
+    from sitefloor.suggest import Suggester
+
+    con = duckdb.connect()
+    con.execute("CREATE TABLE addresses (county VARCHAR, town VARCHAR, base VARCHAR)")
+    con.execute("CREATE TABLE door_trade (county VARCHAR, town VARCHAR, base VARCHAR)")
+    rows = [("新北市", f"甲{i}區", f"中正路{n}號") for i in range(6) for n in range(1, 400)]
+    rows += [("臺中市", "西屯區", f"某政路{n}號") for n in range(380, 400)]
+    con.executemany("INSERT INTO addresses VALUES (?, ?, ?)", rows)
+    con.execute(
+        "CREATE TABLE roads AS SELECT county, town, regexp_extract(base, '^(.*路)') AS road, count(*) AS n"
+        " FROM addresses GROUP BY ALL"
+    )
+    got = [x["text"] for x in Suggester(con).suggest(con, "某正路390號")]
+    assert "臺中市西屯區某政路390號" in got
