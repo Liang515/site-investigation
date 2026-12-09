@@ -1,10 +1,14 @@
 """建物／建案名稱 → 代表門牌（名稱搜尋用）：bldg_names(key, name, county, town, base, source, n)。
 
 來源（同名時人工別名優先）：
-- alias：人工別名 curated/building_names.csv（名稱,地址）——資料裡找不到的知名建案（例：台北之星＝Diamond Towers）
+- alias：人工別名 curated/building_names.csv（名稱,地址,建物）——資料裡找不到的知名建案（例：台北之星＝Diamond Towers）
 - presale：實價登錄預售屋的建案名稱（季檔，101 年起），代表門牌＝該建案最常出現的門牌
 - osm：OpenStreetMap 有名稱的建物，代表門牌＝棟內實價紀錄最多的門牌（沒有門牌的建物不收）
 key 是 landmarks.key()（去空白、全形轉半形、台→臺、英文小寫），查詢時用同一套正規化比對。
+
+別名表的「建物」欄（選填）直接指定地圖上的一棟建物（osm:… 或 tc:…／tp:…），寫進 bldg_name_uid(uid, name)：
+給門牌對不到的建物（OSM 外框沒有門牌點落在裡面）用，Hover 與建物卡片都以它優先。「地址」可留空（就不進名稱搜尋）。
+臺北建照外框的 tp: 編號是資料列順序，資料更新後會變；建表時列出對不到建物的編號，優先填 OSM 編號。
 
 建表：osm.py 最後呼叫 build()（要 door_osm、door_trade）；單獨重建：uv run python -m sitefloor.names
 """
@@ -32,6 +36,12 @@ SOURCE_LABEL = {"alias": "建案別名", "presale": "預售建案", "osm": "建�
 SUGGEST_MAX = 6
 ODD_BASE = re.compile(r"地號$|[、，,與]")  # 地號、多個地段號、描述文字（「…與…轉角」）都不是門牌
 MULTI_NO = re.compile(r"(\d+)(?:[、，,及]\d+)+號")
+DOOR_NO = re.compile(r"\d\s*[號号]")
+
+
+def maybe_name(text: str) -> bool:
+    """輸入可能是建物／建案名稱：沒有「數字＋號」。名稱常帶數字（雙橡園2925、摩天31），不能一有數字就當門牌。"""
+    return bool(text) and not DOOR_NO.search(text)
 
 
 def _presale() -> pd.DataFrame:
@@ -70,17 +80,33 @@ def _presale() -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["name", "county", "town", "base"])
 
 
+def _curated_rows() -> list[dict]:
+    if not CURATED.exists():
+        return []
+    with CURATED.open(encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
 def _aliases() -> pd.DataFrame:
     import pandas as pd
 
     rows = []
-    if CURATED.exists():
-        with CURATED.open(encoding="utf-8") as f:
-            for r in csv.DictReader(f):
-                a = parse(r["地址"])
-                if a.county and a.town and a.base.endswith("號"):
-                    rows.append((r["名稱"].strip(), a.county, a.town, a.base))
+    for r in _curated_rows():
+        if not (r.get("地址") or "").strip():
+            continue
+        a = parse(r["地址"])
+        if a.county and a.town and a.base.endswith("號"):
+            rows.append((r["名稱"].strip(), a.county, a.town, a.base))
     return pd.DataFrame(rows, columns=["name", "county", "town", "base"])
+
+
+def _uid_aliases() -> pd.DataFrame:
+    """別名表「建物」欄有填的：(uid, name)；同一棟填了好幾次取第一筆。"""
+    import pandas as pd
+
+    rows = [((r.get("建物") or "").strip(), r["名稱"].strip()) for r in _curated_rows()]
+    df = pd.DataFrame([x for x in rows if x[0]], columns=["uid", "name"])
+    return df.drop_duplicates("uid")
 
 
 BUILD_SQL = """
@@ -109,13 +135,23 @@ QUALIFY row_number() OVER (PARTITION BY name_key(name), county, town, base
 
 
 def build(con: duckdb.DuckDBPyConnection) -> int:
-    presale, aliases = _presale(), _aliases()
+    presale, aliases, uid_aliases = _presale(), _aliases(), _uid_aliases()
     cur = con.cursor()  # 獨立的游標：呼叫端連線上有沒讀完的結果時，DuckDB 2.0 會拒絕 register
     cur.register("presale", presale)
     cur.register("aliases", aliases)
+    cur.register("uid_aliases", uid_aliases)
     cur.create_function("name_key", landmarks.key, ["VARCHAR"], "VARCHAR", side_effects=False)
     try:
         cur.execute(BUILD_SQL)
+        cur.execute("CREATE OR REPLACE TABLE bldg_name_uid AS SELECT uid::VARCHAR AS uid, name::VARCHAR AS name "
+                    "FROM uid_aliases ORDER BY uid")
+        have = {t for (t,) in cur.execute("SELECT table_name FROM information_schema.tables").fetchall()}
+        known = [f"SELECT uid FROM {t}" for t in ("osm_buildings", "osm_parts", "buildings") if t in have]
+        if known:
+            missing = [u for (u,) in cur.execute(
+                f"SELECT uid FROM bldg_name_uid WHERE uid NOT IN ({' UNION ALL '.join(known)})").fetchall()]
+            if missing:
+                print(f"  注意：別名表的建物編號對不到建物（資料更新後編號變了？）：{'、'.join(missing)}")
         return cur.execute("SELECT count(*) FROM bldg_names").fetchall()[0][0]
     finally:
         cur.close()

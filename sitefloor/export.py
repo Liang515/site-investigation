@@ -51,6 +51,7 @@ TABLES = {
     "pick_towns": (None, "county, n DESC"),
     "pillars": (None, "floor(lat / 0.02), floor(lon / 0.02), lat, lon"),
     "bldg_names": (None, "key"),
+    "bldg_name_uid": (None, "uid"),
     "coverage": (None, "county"),
     "permits": (None, "base, county, town"),
     "tp_build_permits": (None, "build_permit_no"),

@@ -496,6 +496,15 @@ def _project_name(cur, county: str | None, town: str | None, bases: list[str], *
     return row[0] if row else None
 
 
+def _uid_names(cur, uids: list[str]) -> dict[str, str]:
+    """別名表直接指定給某棟建物的名稱（bldg_name_uid）：門牌對不到的建物用，優先於其他來源。"""
+    if not uids or not _has_table("bldg_name_uid"):
+        return {}
+    # 表只有幾十筆：整張讀出來再篩，比把地圖上上萬個編號傳進 SQL 便宜
+    want = set(uids)
+    return {u: n for u, n in cur.execute("SELECT uid, name FROM bldg_name_uid").fetchall() if u in want}
+
+
 @lru_cache(maxsize=1)
 def _covered() -> set[str]:
     return {c for (c,) in _cur().execute(
@@ -518,6 +527,8 @@ def api_lookup(q: str, via: str | None = None, bg: BackgroundTasks = None):
     if uid:
         _fill_from_building(r, uid)
     r["approx"] = _road_point(r) if r.get("lon") is None else None
+    if not r.get("name") and uid and (fixed := _uid_names(cur, [uid]).get(uid)):
+        r["name"] = fixed
     if not r.get("name"):
         tw = r.get("town") or ""
         norm = (r.get("normalized") or "").removeprefix(r.get("county") or "").removeprefix(tw)
@@ -717,6 +728,8 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
     city_rows = [(u, f, src, shapely.from_wkb(w)) for u, f, src, w in rows[:MAX_BUILDINGS]]
     city, drop_osm = resolve_overlaps(osm, city_rows, set(MODELS), trusted, TP_PERMIT_SOURCE, osm_only, confirmed)
     names = _hover_names(_cur(), box, [o[0] for i, o in enumerate(osm) if i not in drop_osm and not o[3]])
+    fixed = _uid_names(_cur(), [o[0] for o in osm] + [r[0] for r in city_rows])  # 別名表直接指定的優先
+    names.update(fixed)
     # OSM 蓋掉市府外框時，建案名稱常掛在被蓋掉那棟的門牌上（例：預售建案的代表門牌）→ 借重疊最多的那棟
     named_city = [(names[u], g) for u, _, _, g in city_rows if u in names and g is not None and g.area]
     ctree = shapely.STRtree([g for _, g in named_city]) if named_city else None
@@ -728,7 +741,7 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
         best = max(hit, default=None)
         if best and best[0] >= 0.5 * min(g.area, named_city[best[1]][1].area):
             names[u] = named_city[best[1]][0]
-    osm = [(u, f, h, name or names.get(u), g) for u, f, h, name, g in osm]
+    osm = [(u, f, h, fixed.get(u) or name or names.get(u), g) for u, f, h, name, g in osm]
     feats: list[str] = []
     # OSM 分棟（building:part）：分棟各用自己的高度畫，外框只畫扣掉分棟的部分；有手工模型的地標
     # 塔樓改畫模型、外框剩下的部分不畫
@@ -1107,6 +1120,8 @@ def _osm_building(uid: str, risk: bool = True) -> dict:
             break
     if not name:
         name = _overlap_city_name(cur, uid, cands)
+    if fixed := _uid_names(cur, [uid]).get(uid):  # 別名表直接指定這棟：優先，OSM 原名放括號
+        name = fixed if not r[1] or fixed in r[1] else f"{fixed}（{r[1]}）"
     below = year = None
     if cf is not None:  # 人工校正的地下樓層、竣工年
         below, year = cur.execute(
@@ -1197,8 +1212,8 @@ def _building(uid: str, risk: bool = True) -> dict:
             n = 1
             out["town"] = bp["town"]
             permit_doors = [(out["county"], bp["town"], bp["base"], out.get("lon"))]
-    name = (_project_name(cur, out.get("county"), door_rows[0][1], [b for _, _, b, _ in door_rows])
-            if door_rows else None)
+    name = _uid_names(cur, [uid]).get(uid) or (
+        _project_name(cur, out.get("county"), door_rows[0][1], [b for _, _, b, _ in door_rows]) if door_rows else None)
     if not name and _has_table("osm_buildings"):
         name = _overlap_osm_name(cur, uid)
     out.update(addresses=addrs, n_units=n, name=name)

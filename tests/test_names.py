@@ -56,3 +56,27 @@ def test_build_after_unfinished_result(monkeypatch):
     con.execute("SELECT count(*) FROM range(10)").fetchone()  # 沒讀完
     assert names.build(con) == 1
     assert names.resolve(con, "遠雄首府") == ("遠雄首府", "臺北市中山區林森北路587號")
+
+
+def test_uid_aliases(monkeypatch, tmp_path, capsys):
+    """別名表「建物」欄：寫進 bldg_name_uid；地址空白的不進名稱搜尋；對不到建物的編號列出來。"""
+    f = tmp_path / "names.csv"
+    f.write_text("名稱,地址,建物\n某建案,臺北市大安區某路1號\n某大樓,,osm:w1\n某大樓,,osm:w1\n舊編號,,tp:9\n",
+                 encoding="utf-8")
+    monkeypatch.setattr(names, "CURATED", f)
+    monkeypatch.setattr(names, "_presale", lambda: pd.DataFrame(columns=["name", "county", "town", "base"]))
+    assert names._aliases()["name"].tolist() == ["某建案"]
+    con = duckdb.connect()
+    con.execute("CREATE TABLE osm_buildings (uid VARCHAR, name VARCHAR)")
+    con.execute("CREATE TABLE door_osm (osm_uid VARCHAR, county VARCHAR, town VARCHAR, base VARCHAR)")
+    con.execute("CREATE TABLE door_trade (county VARCHAR, town VARCHAR, base VARCHAR, n INT)")
+    con.execute("INSERT INTO osm_buildings VALUES ('osm:w1', NULL)")
+    assert names.build(con) == 1
+    assert con.execute("SELECT uid, name FROM bldg_name_uid ORDER BY uid").fetchall() == [
+        ("osm:w1", "某大樓"), ("tp:9", "舊編號")]
+    assert "tp:9" in capsys.readouterr().out
+
+
+def test_maybe_name_allows_digits_without_door_number():
+    assert names.maybe_name("雙橡園2925") and names.maybe_name("摩天31") and names.maybe_name("台北之星")
+    assert not names.maybe_name("市政路27號") and not names.maybe_name("仁平街 99 号") and not names.maybe_name("")

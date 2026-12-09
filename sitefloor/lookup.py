@@ -675,7 +675,7 @@ def lookup(
 ) -> dict:
     # 建物／建案名稱（不在地標清單、沒有門牌號碼）：名稱完全相符而且只對到一個門牌時，改查那個門牌
     named = None
-    if text and not re.search(r"\d", text) and not landmarks.resolve(text):
+    if names.maybe_name(text) and not landmarks.resolve(text):
         named = names.resolve(con, text)
     r = lookup_many(con, [named[1] if named else text], covered=covered, use_osm_meta=use_osm_meta).iloc[0]
     out = {k: (None if _na(r[k]) else r[k]) for k in COLUMNS}

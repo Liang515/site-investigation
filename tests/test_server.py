@@ -479,6 +479,12 @@ def test_api_buildings_hover_names(monkeypatch):
         assert server._overlap_city_name(con.cursor(), "osm:w1") == "預售名"
         con.execute("DELETE FROM bldg_names")
         assert server._overlap_city_name(con.cursor(), "osm:w1") is None
+        # 別名表直接指定建物（門牌對不到時）：Hover 優先用它
+        con.execute("CREATE TABLE bldg_name_uid (uid VARCHAR, name VARCHAR)")
+        con.execute("INSERT INTO bldg_name_uid VALUES ('osm:w1', '指定名')")
+        server._has_table.cache_clear()
+        data = json.loads(api_buildings("121.50,25.00,121.51,25.01").body)
+        assert {f["properties"]["uid"]: f["properties"].get("name") for f in data["features"]} == {"osm:w1": "指定名"}
     finally:
         server._has_table.cache_clear()
         server._has_column.cache_clear()
@@ -517,6 +523,11 @@ def test_api_buildings_city_borrows_osm_name(monkeypatch):
         data = json.loads(api_buildings("121.50,25.00,121.51,25.01").body)
         names = {f["properties"]["uid"]: f["properties"].get("name") for f in data["features"]}
         assert names == {"tp:1": "某場館", "tp:2": None}
+        con.execute("CREATE TABLE bldg_name_uid (uid VARCHAR, name VARCHAR)")
+        con.execute("INSERT INTO bldg_name_uid VALUES ('tp:2', '指定名')")
+        server._has_table.cache_clear()
+        data = json.loads(api_buildings("121.50,25.00,121.51,25.01").body)
+        assert {f["properties"]["uid"]: f["properties"].get("name") for f in data["features"]}["tp:2"] == "指定名"
         assert server._overlap_osm_name(con.cursor(), "tp:1") == "某場館"
         assert server._overlap_osm_name(con.cursor(), "tp:2") is None
     finally:

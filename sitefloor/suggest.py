@@ -136,7 +136,7 @@ class Suggester:
                 if hit:
                     out.append({"text": hit, "addr": addr, "kind": "landmark", "has": None, "hint": f"地標 → {addr}"})
             # 建物／建案名稱（OSM、預售建案、人工別名）：沒有門牌號碼的輸入才找，同名的好幾棟都列出讓使用者挑
-            if not re.search(r"\d", text):
+            if names.maybe_name(text):
                 for x in names.search(con, text):
                     out.append({"text": x["name"], "addr": x["addr"], "kind": "name", "has": None,
                                 "hint": f"{names.SOURCE_LABEL[x['source']]} → {x['addr']}"})
