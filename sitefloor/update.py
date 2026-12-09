@@ -267,7 +267,9 @@ def fetch_changed(new: dict) -> dict:
             continue
         tok = val[1]
         if key == "plvr_current":
-            download(PLVR_CURRENT, RAW / "plvr" / "lvr_landAcsv.zip")
+            # 本期檔每 10 天換一批，只含最近一批：每批都另存一份不覆蓋，否則季檔還沒出的那幾個月會漏掉
+            # （load_plvr 讀 plvr/ 底下所有 zip，和季檔重複的以編號去重）
+            download(PLVR_CURRENT, RAW / "plvr" / f"current-{dt.date.today():%Y%m%d}.zip")
         elif key == "plvr_seasons":
             for s in tok:
                 download(PLVR_SEASON.format(s=s), RAW / "plvr" / "seasons" / f"{s}.zip")

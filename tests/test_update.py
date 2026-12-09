@@ -167,3 +167,19 @@ def test_taipei_weekly_rejects_non_csv(monkeypatch, tmp_path):
     assert list(tmp_path.iterdir()) == []  # 錯誤頁不存成快照
     body["raw"] = "\ufeffCASE_T,DISTRICT,LOCATION,SDATE\n買賣,大安區,x,1150101\n".encode()
     assert trades.fetch_taipei_weekly().read_bytes() == body["raw"]
+
+
+def test_plvr_current_batches_kept(monkeypatch, tmp_path):
+    # 本期檔每批另存一份，不覆蓋上一批（季檔出來前的月份才不會漏）
+    import datetime as dt
+
+    from sitefloor import update
+
+    got = []
+    monkeypatch.setattr(update, "RAW", tmp_path)
+    monkeypatch.setattr(update, "download", lambda url, dest: got.append(dest))
+    for day in (dt.date(2026, 11, 1), dt.date(2026, 11, 11)):
+        fake = type("D", (dt.date,), {"today": classmethod(lambda c, d=day: d)})
+        monkeypatch.setattr(update.dt, "date", fake)
+        update.fetch_changed({"plvr_current": ("fetch", f"tok{day}")})
+    assert [p.name for p in got] == ["current-20261101.zip", "current-20261111.zip"]
