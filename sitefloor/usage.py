@@ -24,7 +24,7 @@ PREFIX = "usage:"
 SENT_PREFIX = "usage-sent:"
 KEEP_DAYS = 400
 TZ = dt.timezone(dt.timedelta(hours=8))
-VIA = {"type": "輸入地址", "suggest": "建議清單", "pick": "選擇地址", "pillar": "點地圖方柱"}
+VIA = {"type": "輸入地址", "suggest": "建議清單", "pick": "選擇地址", "pillar": "點地圖方柱", "door": "同棟門牌"}
 EVENTS = {"geolocate": "定位", "stats": "統計頁", "trend": "價格圖"}
 CONF = ["高", "中", "低", "待確認", "無"]
 

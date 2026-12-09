@@ -736,7 +736,7 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
     for i, (u, f, h, name, g) in enumerate(osm):
         if name or u in names or ctree is None or i in drop_osm or not g.area:
             continue
-        hit = [(shapely.intersection(g, named_city[int(j)][1]).area, int(j))
+        hit = [(_inter_area(g, named_city[int(j)][1]), int(j))
                for j in ctree.query(g, predicate="intersects")]
         best = max(hit, default=None)
         if best and best[0] >= 0.5 * min(g.area, named_city[best[1]][1].area):
@@ -763,7 +763,7 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
         for lv, mlv, ph, mh, pg, pu in parts.get(u, []):
             lv = part_fix.get(pu, lv)
             base, top = part_extent(lv, mlv, None if pu in part_fix else ph, mh, f)
-            feats.append(_feature_json(len(feats), shapely.to_geojson(pg), uid=pu, floors=lv or f,
+            feats.append(_feature_json(len(feats), shapely.to_geojson(pg), uid=pu, parent=u, floors=lv or f,
                                        h=top, base=base, name=name, src="osm_part"))
         if u in MODELS:
             mf = f if f is not None else MODEL_FLOORS.get(u)
@@ -1031,7 +1031,7 @@ def _overlap_city(cur, uid: str) -> list[tuple[float, str, bool]]:
     for cu, w in cur.execute("""SELECT uid, wkb FROM buildings WHERE wkb IS NOT NULL
                                AND maxlon >= ? AND minlon <= ? AND maxlat >= ? AND minlat <= ?""", r[1:]).fetchall():
         cg = shapely.from_wkb(w)
-        a = shapely.intersection(g, cg).area if cg.area else 0
+        a = _inter_area(g, cg) if cg.area else 0
         if a and a >= 0.5 * min(g.area, cg.area):
             cands.append((a, cu, a >= 0.5 * max(g.area, cg.area)))
     return sorted(cands, reverse=True)
@@ -1040,7 +1040,11 @@ def _overlap_city(cur, uid: str) -> list[tuple[float, str, bool]]:
 def _overlap_city_name(cur, uid: str, cands: list | None = None) -> str | None:
     """OSM 建物自己的門牌查不到名稱時，借重疊最多、且有名稱的市府外框（和地圖 Hover 同一規則）。
     建案名稱常掛在被 OSM 蓋掉的那棟的門牌上（例：預售建案的代表門牌）。"""
-    for _, cu, _ in (_overlap_city(cur, uid) if cands is None else cands):
+    cands = _overlap_city(cur, uid) if cands is None else cands
+    fixed = _uid_names(cur, [cu for _, cu, _ in cands])
+    for _, cu, _ in cands:
+        if cu in fixed:
+            return fixed[cu]
         doors = cur.execute("SELECT DISTINCT county, town, base FROM addresses WHERE list_contains(?, bldg_uid)",
                             [_door_uids(cu)]).fetchall()
         by_town: dict[tuple, list[str]] = defaultdict(list)
@@ -1063,15 +1067,20 @@ def _overlap_osm_name(cur, uid: str) -> str | None:
     g = shapely.from_wkb(r[0])
     if not g.area:
         return None
+    rows = cur.execute("""SELECT uid, name, wkb FROM osm_buildings
+                          WHERE wkb IS NOT NULL
+                            AND maxlon >= ? AND minlon <= ? AND maxlat >= ? AND minlat <= ?""", r[1:]).fetchall()
+    fixed = _uid_names(cur, [u for u, _, _ in rows])
     best: tuple[float, str] | None = None
-    for oname, w in cur.execute("""SELECT name, wkb FROM osm_buildings
-                                   WHERE coalesce(name, '') <> '' AND wkb IS NOT NULL
-                                     AND maxlon >= ? AND minlon <= ? AND maxlat >= ? AND minlat <= ?""", r[1:]).fetchall():
+    for ou, oname, w in rows:
+        label = fixed.get(ou) or oname
+        if not label:
+            continue
         og = shapely.from_wkb(w)
         a = _inter_area(g, og) if og.area else 0
         if a and a >= 0.3 * g.area and a >= 0.5 * min(g.area, og.area):
             if best is None or a > best[0]:
-                best = (a, oname)
+                best = (a, label)
     return best[1] if best else None
 
 
@@ -1107,7 +1116,7 @@ def _osm_building(uid: str, risk: bool = True) -> dict:
             if not same:
                 continue
             uids = _door_uids(cu)
-            rows = cur.execute("""SELECT county, town, base, sum(count(*)) OVER () FROM addresses
+            rows = cur.execute("""SELECT county, town, base, count(*) OVER () FROM addresses
                                   WHERE list_contains(?, bldg_uid) GROUP BY ALL ORDER BY 2, 3 LIMIT 30""",
                                [uids]).fetchall()
             if rows and int(rows[0][3]) > n:
@@ -1117,7 +1126,7 @@ def _osm_building(uid: str, risk: bool = True) -> dict:
                 county = rows[0][0]
                 if not name:
                     name = _project_name(cur, county, rows[0][1], [b for _, _, b, _ in rows])
-            break
+                break
     if not name:
         name = _overlap_city_name(cur, uid, cands)
     if fixed := _uid_names(cur, [uid]).get(uid):  # 別名表直接指定這棟：優先，OSM 原名放括號
@@ -1184,7 +1193,7 @@ def _building(uid: str, risk: bool = True) -> dict:
     permit_no = row[idx] if has_pno else None
     uids = _door_uids(uid)
     door_rows = cur.execute("""
-        SELECT county, town, base, sum(count(*)) OVER () FROM addresses
+        SELECT county, town, base, count(*) OVER () FROM addresses
         WHERE list_contains(?, bldg_uid) GROUP BY county, town, base ORDER BY 2, 3 LIMIT 30
     """, [uids]).fetchall()
     addrs = [t + b for _, t, b, _ in door_rows]

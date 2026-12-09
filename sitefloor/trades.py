@@ -199,7 +199,8 @@ PLVR_KIND = {"a": "買賣", "c": "租賃"}  # b 為預售屋：多半只有地�
 
 def _plvr_frames():
     """逐一讀 data/raw/plvr 底下所有 zip 裡的主表（*_lvr_land_a.csv / *_lvr_land_c.csv）。"""
-    zips = sorted(PLVR_DIR.glob("*.zip")) + sorted((PLVR_DIR / "seasons").glob("*.zip"))
+    # 季檔（較完整且可能含更正）優先，其次由新到舊讀本期檔，去重時保留最新／最正式的那筆
+    zips = sorted((PLVR_DIR / "seasons").glob("*.zip"), reverse=True) + sorted(PLVR_DIR.glob("*.zip"), reverse=True)
     for z in zips:
         try:
             zf = zipfile.ZipFile(z)

@@ -165,11 +165,19 @@
   .risk h4 { margin: 14px 0 0; padding-bottom: 5px; border-bottom: 1px solid var(--soft); }
   .risk dl { margin-top: 4px; }
   .ufl { font-size: var(--fs-cap); color: var(--muted); margin-top: 4px; line-height: 1.6; }
-  .ufl-fold { margin-top: 4px; }
-  .ufl-fold summary { font-size: var(--fs-cap); color: var(--accent); cursor: pointer; }
+  .ufl-fold { margin-top: 5px; }
+  .ufl-fold summary { list-style: none; display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-cap);
+    font-weight: 600; color: var(--accent); cursor: pointer; letter-spacing: 0; padding: 2px 0; }
+  .ufl-fold summary::-webkit-details-marker { display: none; }
+  .ufl-fold summary::before { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.6px 1.6px 0;
+    transform: rotate(-45deg); transition: transform .15s; margin-right: 1px; }
+  .ufl-fold[open] summary::before { transform: rotate(45deg); }
   .rz { color: var(--lo); font-weight: 600; } .rc { color: var(--accent); font-weight: 600; } .rn { color: var(--muted); } .rx { color: var(--muted); }
   .addrs-fold { margin-top: 12px; }
-  .addrs { font-size: var(--fs-cap); color: var(--muted); max-height: 150px; overflow-y: auto; margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--soft); line-height: 1.75; }
+  .addrs { font-size: var(--fs-cap); color: var(--muted); max-height: 180px; overflow-y: auto; margin-top: 8px; padding: 6px; border-radius: 8px; background: var(--soft); display: flex; flex-direction: column; gap: 2px; }
+  .addr-item { display: block; width: 100%; text-align: left; font: inherit; color: var(--ink); background: transparent; border: 0;
+    border-radius: 6px; padding: 5px 8px; line-height: 1.45; cursor: pointer; transition: background .12s, color .12s; }
+  .addr-item:hover { background: var(--accent-soft); color: var(--accent); }
 
   /* 乾淨的收合條（取代原始瀏覽器超連結感） */
   .fold-card > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -336,8 +344,38 @@
     backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
   .mbtn:hover { border-color: var(--accent); color: var(--accent); }
   .mbtn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  .mbtn-ico { padding: 0 9px; }
+  .mbtn-ico svg { width: 15px; height: 15px; }
+  #bldgLoading { display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; min-block-size: 36px; border-radius: 9px;
+    border: 1px solid var(--line); background: var(--float-bg); color: var(--muted); font-size: 12px; font-weight: 500;
+    box-shadow: var(--float-shadow); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); pointer-events: none; }
+  #bldgLoading::before { content: ""; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--line);
+    border-top-color: var(--accent); animation: spin .75s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
   .mchip { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px;
     border-radius: 99px; background: var(--accent); color: var(--accent-ink); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+  /* 圖層面板：底圖分段切換與分隔線 */
+  .pop-sec { font-size: 11.5px; font-weight: 600; color: var(--muted); letter-spacing: .04em; margin: 10px 0 6px; }
+  .pop-sec:first-of-type { margin-top: 0; }
+  .bm-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 3px; border: 1px solid var(--line);
+    border-radius: 9px; background: var(--soft); margin: 0 0 8px; }
+  .bm-seg label { position: relative; display: flex; align-items: center; justify-content: center; padding: 5px 4px;
+    border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; text-align: center;
+    transition: background .15s, color .15s, box-shadow .15s; }
+  .bm-seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .bm-seg label:has(input:checked) { background: var(--panel); color: var(--accent); box-shadow: 0 1px 2px rgba(15, 23, 42, .1); }
+  .bm-seg label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .pop-toggle { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--ink); cursor: pointer;
+    padding: 4px 0 8px; border-bottom: 1px solid var(--soft); margin-bottom: 10px; }
+
+  /* 3D 高樓與地標名稱浮動標籤（無外部字型依賴，僅在近距離顯示並自動避讓） */
+  #bldgLabels { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; }
+  .blab { position: absolute; top: 0; left: 0; max-width: 132px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    padding: 2px 6px; border-radius: 5px; font-size: 11px; font-weight: 600; line-height: 1.35; letter-spacing: .01em;
+    background: var(--float-bg); color: var(--ink); border: 1px solid var(--line);
+    box-shadow: 0 1px 4px rgba(15, 23, 42, .16); will-change: transform; }
+  [data-theme="dark"] .blab { box-shadow: 0 1px 6px rgba(0, 0, 0, .48); }
 
   #layerBtn { anchor-name: --layer-btn; }
   #moreBtn { anchor-name: --more-btn; }
@@ -462,6 +500,9 @@
     .tiles { max-height: 240px; overflow-y: auto; overscroll-behavior: contain; }
     .map-tools { top: 8px; left: 8px; }
     .mbtn { font-size: 12px; min-block-size: 32px; padding: 0 9px; }
+    #bldgLoading { min-block-size: 32px; padding: 0 8px; font-size: 11.5px; }
+    #app.has-result #mapWrap:not(.expanded) .maplibregl-ctrl-zoom-in,
+    #app.has-result #mapWrap:not(.expanded) .maplibregl-ctrl-zoom-out { display: none; }
     #zoomHint { top: auto; bottom: 48px; left: 50%; transform: translateX(-50%); }
     #mapLegend { bottom: 8px; left: 8px; right: auto; padding: 4px 6px; width: min(264px, calc(100% - 56px)); }
     #mapLegend .leg-title { display: none; }
@@ -481,16 +522,29 @@
 <div id="app">
   <main id="mapWrap" aria-label="3D 建物地圖">
     <div id="map"></div>
+    <div id="bldgLabels" aria-hidden="true"></div>
     <div class="map-tools" id="mapTools">
       <button type="button" id="layerBtn" class="mbtn" popovertarget="layerPanel">圖層<span id="hzBadge" class="mchip" hidden></span></button>
       <button type="button" id="tiltBtn" class="mbtn" aria-pressed="true" aria-label="切換 2D 俯視與 3D 立體">3D</button>
+      <button type="button" id="rotBtn" class="mbtn mbtn-ico" aria-label="順時針旋轉視角 90 度" title="旋轉視角 90°">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+      </button>
       <button type="button" id="mapSizeBtn" class="mbtn mob-only" aria-pressed="false" hidden>展開地圖</button>
+      <span id="bldgLoading" role="status" aria-live="polite" hidden>載入建物…</span>
     </div>
     <div id="layerPanel" popover="auto">
       <div class="pop-head">
-        <strong>災害潛勢圖層</strong>
+        <strong>地圖與圖層</strong>
         <button type="button" class="pop-close" id="layerClose" popovertarget="layerPanel" popovertargetaction="hide" aria-label="關閉圖層面板">×</button>
       </div>
+      <div class="pop-sec">底圖樣式</div>
+      <div class="bm-seg" id="bmSeg" role="radiogroup" aria-label="底圖樣式">
+        <label><input type="radio" name="basemap" value="emap">標準</label>
+        <label><input type="radio" name="basemap" value="gray">灰階</label>
+        <label><input type="radio" name="basemap" value="photo">航照</label>
+      </div>
+      <label class="pop-toggle"><input type="checkbox" id="labelToggle">顯示高樓與地標名稱</label>
+      <div class="pop-sec">災害潛勢圖層</div>
       <div class="hzl" id="hzl"></div>
       <div class="hint" id="hzhint" style="margin-top:8px">勾選後疊在地圖上；放大到鄉鎮範圍才會顯示。潛勢圖僅供防災參考。</div>
     </div>
@@ -653,37 +707,71 @@ const HAZARD_LAYERS = HAZARDS.flatMap(h => h.point
 
 // ── 3D 建物光影、天空霧化與淺／深色模式地圖配色 ──
 const SEL_COLOR = "#ff8f00";
-const HOVER_COLOR = "#38bdf8";
+const HOVER_COLOR = "#facc15";
 const NONE_FILTER = ["==", ["get", "uid"], ""];
 const GROUND_FILTER = ["==", ["coalesce", ["get", "base"], 0], 0];
-let selectedUid = "";
-let hoverTarget = null; // { prop: "uid" | "addr", val: string }
+let selectedTarget = null; // { prop: "uid" | "addr", val: string }
+let hoverTarget = null;    // { prop: "uid" | "addr", val: string }
+
+// 同一樓層色階內的微幅明暗（±3%）：讓連棟透天或相鄰同樓層建物在 3D 下仍看得出牆面分界；
+// 地標模型與分棟維持均色（不對多段切片條紋化）
+const RAMP_VARIANTS = [
+  ["#dbe7f3", "#e2edf7", "#d2e0ee"],
+  ["#9ec2e6", "#a8c9ea", "#93b9e0"],
+  ["#5b93d1", "#659bd6", "#5189c9"],
+  ["#2f64b5", "#366dc0", "#285ba9"],
+  ["#7c3aed", "#8648f0", "#7130e2"],
+  ["#db2777", "#e23683", "#cf1e6d"],
+];
+const BASEMAPS = {
+  emap:  { layer: "EMAP",      label: "標準" },
+  gray:  { layer: "EMAP01",    label: "灰階" },
+  photo: { layer: "PHOTO_MIX", label: "航照" },
+};
+let curBasemap = "emap";
+try {
+  const savedBm = localStorage.getItem("basemap");
+  if (savedBm && BASEMAPS[savedBm]) curBasemap = savedBm;
+} catch {}
+let showLabels = true;
+try {
+  const savedLbl = localStorage.getItem("bldgLabels");
+  if (savedLbl === "0") showLabels = false;
+} catch {}
 
 function mapTheme(dark) {
   return dark ? {
-    light: { anchor: "map", color: "#dbeafe", intensity: 0.52, position: [1.35, 210, 48] },
+    light: { anchor: "map", color: "#dbeafe", intensity: 0.62, position: [1.35, 205, 42] },
     sky: { "sky-color": "#0b1324", "sky-horizon-blend": 0.65, "horizon-color": "#1a2942",
            "horizon-fog-blend": 0.6, "fog-color": "#152236", "fog-ground-blend": 0.72 },
-    emap: { "raster-brightness-min": 0.02, "raster-brightness-max": 0.54, "raster-saturation": -0.52, "raster-contrast": 0.24 },
-    unk: "#64748b", base: "rgba(2, 6, 23, 0.36)", edge: "rgba(226, 232, 240, 0.24)",
+    emap:  { "raster-brightness-min": 0.02, "raster-brightness-max": 0.54, "raster-saturation": -0.52, "raster-contrast": 0.24 },
+    gray:  { "raster-brightness-min": 0.02, "raster-brightness-max": 0.48, "raster-saturation": -0.9,  "raster-contrast": 0.28 },
+    photo: { "raster-brightness-min": 0.02, "raster-brightness-max": 0.78, "raster-saturation": -0.15, "raster-contrast": 0.08 },
+    unk: "#64748b", base: "rgba(2, 6, 23, 0.36)", edge: "rgba(226, 232, 240, 0.26)",
   } : {
-    light: { anchor: "map", color: "#fff7ec", intensity: 0.46, position: [1.35, 205, 42] },
+    light: { anchor: "map", color: "#fff8ee", intensity: 0.58, position: [1.35, 200, 38] },
     sky: { "sky-color": "#c5dcf5", "sky-horizon-blend": 0.65, "horizon-color": "#eef4fb",
            "horizon-fog-blend": 0.55, "fog-color": "#eef4fb", "fog-ground-blend": 0.72 },
-    emap: { "raster-brightness-min": 0, "raster-brightness-max": 0.96, "raster-saturation": -0.18, "raster-contrast": 0.04 },
+    emap:  { "raster-brightness-min": 0, "raster-brightness-max": 0.96, "raster-saturation": -0.18, "raster-contrast": 0.04 },
+    gray:  { "raster-brightness-min": 0, "raster-brightness-max": 0.98, "raster-saturation": -0.95, "raster-contrast": 0.06 },
+    photo: { "raster-brightness-min": 0, "raster-brightness-max": 0.95, "raster-saturation": -0.08, "raster-contrast": 0.04 },
     unk: "#cbd5e1", base: "rgba(15, 23, 42, 0.14)", edge: "rgba(15, 23, 42, 0.24)",
   };
 }
 // 沒有樓層、只有 OSM 高度的建物：以 高度÷3.2m 上色；選中與 Hover 改用 feature-state（不重編整個圖層樣式）
 function bldgColorExpr(dark) {
-  const baseExpr = ["case", ["all", ["==", ["get", "floors"], null], ["==", ["get", "h"], null]], mapTheme(dark).unk,
-    ["step", ["coalesce", ["get", "floors"], ["/", ["get", "h"], 3.2]], RAMP[0][1], ...RAMP.slice(1).flat()]];
+  const fl = ["coalesce", ["get", "floors"], ["/", ["get", "h"], 3.2]];
+  const shade = i => ["case", ["in", ["get", "src"], ["literal", ["model", "osm_part"]]], RAMP_VARIANTS[i][0],
+    ["match", ["%", ["id"], 3], 1, RAMP_VARIANTS[i][1], 2, RAMP_VARIANTS[i][2], RAMP_VARIANTS[i][0]]];
+  const rampExpr = ["step", fl, shade(0), ...RAMP.slice(1).flatMap(([min], idx) => [min, shade(idx + 1)])];
+  const baseExpr = ["case", ["all", ["==", ["get", "floors"], null], ["==", ["get", "h"], null]], mapTheme(dark).unk, rampExpr];
   return ["case",
     ["boolean", ["feature-state", "selected"], false], SEL_COLOR,
     ["boolean", ["feature-state", "hover"], false], HOVER_COLOR,
     baseExpr];
 }
 let bldgIdsByUid = new Map(), bldgIdsByAddr = new Map();
+let labelCandidates = []; // [{ name, floors, lon, lat, uid, priority }]
 function bldgFeatureIds(prop, val) {
   if (!val) return [];
   return (prop === "uid" ? bldgIdsByUid : bldgIdsByAddr).get(val) || [];
@@ -692,14 +780,34 @@ function setBldgState(prop, val, patch) {
   if (!MAP_OK || !mapReady || !val) return;
   for (const id of bldgFeatureIds(prop, val)) map.setFeatureState({ source: "bldg", id }, patch);
 }
+function ringCenter(geom) {
+  const ring = geom?.type === "Polygon" ? geom.coordinates?.[0]
+    : geom?.type === "MultiPolygon" ? geom.coordinates?.[0]?.[0] : null;
+  if (!ring || !ring.length) return null;
+  let x = 0, y = 0, n = ring.length > 1 ? ring.length - 1 : ring.length;
+  for (let i = 0; i < n; i++) { x += ring[i][0]; y += ring[i][1]; }
+  return [x / n, y / n];
+}
 function indexBuildings(fc) {
   bldgIdsByUid = new Map();
   bldgIdsByAddr = new Map();
+  const byName = new Map();
   for (const f of fc.features || []) {
     const p = f.properties;
     if (p?.uid) { let a = bldgIdsByUid.get(p.uid); if (!a) bldgIdsByUid.set(p.uid, a = []); a.push(f.id); }
+    if (p?.parent) { let a = bldgIdsByUid.get(p.parent); if (!a) bldgIdsByUid.set(p.parent, a = []); a.push(f.id); }
     if (p?.addr) { let a = bldgIdsByAddr.get(p.addr); if (!a) bldgIdsByAddr.set(p.addr, a = []); a.push(f.id); }
+    // 高樓（>=20 層）或手工地標模型：收進 3D 天際線名稱候選（同名只留最高那棟）
+    if (p?.name && (p.src === "model" || (Number(p.floors) || 0) >= 20)) {
+      const pri = (p.src === "model" ? 1000 : 0) + (Number(p.floors) || 0) + (Number(p.h) || 0) * 0.01;
+      const prev = byName.get(p.name);
+      if (!prev || pri > prev.priority) {
+        const c = ringCenter(f.geometry);
+        if (c) byName.set(p.name, { name: p.name, floors: p.floors, lon: c[0], lat: c[1], uid: p.uid || "", priority: pri });
+      }
+    }
   }
+  labelCandidates = [...byName.values()].sort((a, b) => b.priority - a.priority);
 }
 
 const initParams = new URLSearchParams(location.search);
@@ -724,9 +832,11 @@ const map = !MAP_OK ? NOOP : new maplibregl.Map({
     light: initTheme.light,
     sky: initTheme.sky,
     sources: {
-      emap: { type: "raster", tileSize: 256, maxzoom: 19,
-        tiles: ["https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}"],
-        attribution: "© 內政部國土測繪中心" },
+      ...Object.fromEntries(Object.entries(BASEMAPS).map(([id, cfg]) => [`bm-${id}`, {
+        type: "raster", tileSize: 256, maxzoom: 19,
+        tiles: [`https://wmts.nlsc.gov.tw/wmts/${cfg.layer}/default/GoogleMapsCompatible/{z}/{y}/{x}`],
+        attribution: "© 內政部國土測繪中心",
+      }])),
       bldg: { type: "geojson", data: { type: "FeatureCollection", features: [] },
         attribution: "建物外框：<a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\" rel=\"noopener\">© OpenStreetMap 貢獻者</a>、臺中市政府、臺北市政府｜樓層與門牌：內政部實價登錄、各縣市政府門牌與使用執照資料（<a href=\"/about\">完整來源</a>）" },
       pin: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
@@ -734,17 +844,21 @@ const map = !MAP_OK ? NOOP : new maplibregl.Map({
         attribution: "災害潛勢：經濟部水利署、地質調查及礦業管理中心、農業部、臺南市政府、內政部消防署" }])),
     },
     layers: [
-      { id: "emap", type: "raster", source: "emap", paint: initTheme.emap },
+      ...Object.keys(BASEMAPS).map(id => ({
+        id: `bm-${id}`, type: "raster", source: `bm-${id}`,
+        layout: { visibility: id === curBasemap ? "visible" : "none" },
+        paint: initTheme[id],
+      })),
       ...HAZARD_LAYERS,
       { id: "bldg-base", type: "fill", source: "bldg", minzoom: 15.2, filter: GROUND_FILTER, paint: {
           "fill-color": initTheme.base,
-          "fill-opacity": ["interpolate", ["linear"], ["zoom"], 15.2, 0, 16, 1] } },
-      { id: "bldg-edge", type: "line", source: "bldg", minzoom: 15.6, filter: GROUND_FILTER, paint: {
+          "fill-opacity": ["interpolate", ["linear"], ["zoom"], 15.2, 0, 15.8, 1] } },
+      { id: "bldg-edge", type: "line", source: "bldg", minzoom: 15.5, filter: GROUND_FILTER, paint: {
           "line-color": initTheme.edge,
-          "line-width": ["interpolate", ["linear"], ["zoom"], 15.6, 0.5, 18, 1.3],
-          "line-opacity": ["interpolate", ["linear"], ["zoom"], 15.6, 0, 16.5, 1] } },
+          "line-width": ["interpolate", ["linear"], ["zoom"], 15.5, 0.5, 18, 1.3],
+          "line-opacity": ["interpolate", ["linear"], ["zoom"], 15.5, 0, 16.4, 1] } },
       { id: "bldg-hover", type: "line", source: "bldg", filter: NONE_FILTER, paint: {
-          "line-color": HOVER_COLOR, "line-width": 4, "line-blur": 2, "line-opacity": 0.9 } },
+          "line-color": HOVER_COLOR, "line-width": 4, "line-blur": 2, "line-opacity": 0.92 } },
       { id: "bldg-sel-glow", type: "line", source: "bldg", filter: NONE_FILTER, paint: {
           "line-color": SEL_COLOR, "line-width": 11, "line-blur": 6, "line-opacity": 0.48 } },
       { id: "bldg-sel", type: "line", source: "bldg", filter: NONE_FILTER,
@@ -754,7 +868,7 @@ const map = !MAP_OK ? NOOP : new maplibregl.Map({
           "fill-extrusion-height": ["coalesce", ["get", "h"], 3.2],
           "fill-extrusion-base": ["coalesce", ["get", "base"], 0],
           "fill-extrusion-vertical-gradient": true,
-          "fill-extrusion-opacity": ["interpolate", ["linear"], ["zoom"], 15.2, 0, 15.6, 0.9, 17, 0.95],
+          "fill-extrusion-opacity": ["interpolate", ["linear"], ["zoom"], 15.2, 0, 15.7, 0.92, 17, 0.96],
           "fill-extrusion-color-transition": { duration: 180 },
           "fill-extrusion-opacity-transition": { duration: 260 } } },
       { id: "pin", type: "circle", source: "pin",
@@ -772,13 +886,25 @@ function applyBldgColors() {
   if (!MAP_OK || !mapReady) return;
   map.setPaintProperty("bldg", "fill-extrusion-color", bldgColorExpr(isDark()));
 }
+function applyBasemap(bm) {
+  if (!BASEMAPS[bm]) return;
+  curBasemap = bm;
+  try { localStorage.setItem("basemap", bm); } catch {}
+  if (!MAP_OK || !mapReady) return;
+  for (const id of Object.keys(BASEMAPS)) {
+    if (map.getLayer(`bm-${id}`)) map.setLayoutProperty(`bm-${id}`, "visibility", id === bm ? "visible" : "none");
+  }
+}
 function applyMapTheme(dark) {
   renderLegend(dark);
   if (!MAP_OK || !mapReady) return;
   const t = mapTheme(dark);
   if (typeof map.setLight === "function") map.setLight(t.light);
   if (typeof map.setSky === "function") map.setSky(t.sky);
-  for (const [k, val] of Object.entries(t.emap)) map.setPaintProperty("emap", k, val);
+  for (const id of Object.keys(BASEMAPS)) {
+    if (!map.getLayer(`bm-${id}`)) continue;
+    for (const [k, val] of Object.entries(t[id])) map.setPaintProperty(`bm-${id}`, k, val);
+  }
   map.setPaintProperty("bldg-base", "fill-color", t.base);
   map.setPaintProperty("bldg-edge", "line-color", t.edge);
   applyBldgColors();
@@ -814,7 +940,21 @@ if (!Object.hasOwn(HTMLElement.prototype, "popover")) {
   }
 }
 
-// ── 2D / 3D 視角切換與手機地圖高度切換 ──
+// ── 底圖樣式、高樓標籤開關、2D/3D 切換、90° 旋轉與手機地圖高度切換 ──
+const bmSeg = document.getElementById("bmSeg");
+const bmInit = bmSeg.querySelector(`input[value="${curBasemap}"]`);
+if (bmInit) bmInit.checked = true;
+bmSeg.addEventListener("change", e => {
+  if (e.target.name === "basemap") applyBasemap(e.target.value);
+});
+const labelToggle = document.getElementById("labelToggle");
+labelToggle.checked = showLabels;
+labelToggle.addEventListener("change", () => {
+  showLabels = labelToggle.checked;
+  try { localStorage.setItem("bldgLabels", showLabels ? "1" : "0"); } catch {}
+  scheduleLabels();
+});
+
 const tiltBtn = document.getElementById("tiltBtn");
 function syncTiltBtn() {
   if (!MAP_OK) return;
@@ -827,7 +967,54 @@ tiltBtn.addEventListener("click", () => {
   const to3d = map.getPitch() <= 5;
   map.easeTo({ pitch: to3d ? 50 : 0, bearing: to3d ? -15 : 0, duration: 350 });
 });
+document.getElementById("rotBtn").addEventListener("click", () => {
+  if (!MAP_OK) return;
+  const next = Math.round((map.getBearing() + 90) / 90) * 90;
+  map.easeTo({ bearing: next, duration: 380 });
+});
 if (MAP_OK) map.on("pitchend", syncTiltBtn);
+
+// ── 3D 高樓／地標浮動標籤（畫面內最多 8 筆，自動避讓彼此與左側面板） ──
+const bldgLabelsEl = document.getElementById("bldgLabels");
+let labelRaf = 0;
+function renderSkylineLabels() {
+  labelRaf = 0;
+  if (!MAP_OK || !mapReady || !showLabels || map.getZoom() < 16 || !labelCandidates.length) {
+    if (bldgLabelsEl.childElementCount) bldgLabelsEl.replaceChildren();
+    return;
+  }
+  const w = mapWrap.clientWidth, h = mapWrap.clientHeight;
+  const dockW = NARROW.matches ? 0 : (dockEl.offsetWidth || 384) + 26;
+  const drawerOpen = appEl.classList.contains("has-drawer");
+  const minX = !NARROW.matches && drawerOpen ? dockW : 10;
+  const minY = NARROW.matches ? 46 : 58;
+  const maxX = w - 16, maxY = h - (NARROW.matches ? 52 : 64);
+  const placed = [];
+  const html = [];
+  const maxShow = NARROW.matches ? 5 : 8;
+  for (const item of labelCandidates) {
+    if (placed.length >= maxShow) break;
+    const pt = map.project([item.lon, item.lat]);
+    if (pt.x < minX + 40 || pt.x > maxX - 40 || pt.y < minY || pt.y > maxY) continue;
+    const estW = Math.min(132, item.name.length * 11 + 16), estH = 22;
+    const x0 = pt.x - estW / 2, y0 = pt.y - estH - 6;
+    if (x0 < minX || x0 + estW > maxX || y0 < minY) continue;
+    // 抽屜關閉時避開左上角搜尋卡與試查列區域
+    if (!NARROW.matches && !drawerOpen && x0 < dockW && y0 < 156) continue;
+    if (placed.some(b => x0 < b[2] + 8 && x0 + estW + 8 > b[0] && y0 < b[3] + 6 && y0 + estH + 6 > b[1])) continue;
+    placed.push([x0, y0, x0 + estW, y0 + estH]);
+    html.push(`<div class="blab" style="transform:translate3d(${Math.round(x0)}px,${Math.round(y0)}px,0)">${esc(item.name)}</div>`);
+  }
+  bldgLabelsEl.innerHTML = html.join("");
+}
+function scheduleLabels() {
+  if (!labelRaf) labelRaf = requestAnimationFrame(renderSkylineLabels);
+}
+if (MAP_OK) {
+  map.on("move", scheduleLabels);
+  map.on("load", scheduleLabels);
+  window.addEventListener("resize", scheduleLabels);
+}
 
 const mapSizeBtn = document.getElementById("mapSizeBtn"), mapWrap = document.getElementById("mapWrap");
 mapSizeBtn.addEventListener("click", () => {
@@ -837,13 +1024,15 @@ mapSizeBtn.addEventListener("click", () => {
   if (MAP_OK) setTimeout(() => map.resize(), 240);
 });
 
-// ── 縮放層級提示（zoom < 15.5 或建物達單次上限時提示放大） ──
+// ── 縮放層級提示（zoom < 15.3 或建物達單次上限時提示放大） ──
+const BLDG_SHOW_ZOOM = 15.3, BLDG_CLEAR_ZOOM = 15.05;
 const zoomHint = document.getElementById("zoomHint"), zoomHintText = zoomHint.querySelector("span");
-let bldgTruncated = false;
+const bldgLoadingEl = document.getElementById("bldgLoading");
+let bldgTruncated = false, bldgLoadTimer = 0;
 function syncZoomHint() {
   if (!MAP_OK) return;
   const z = map.getZoom();
-  if (z < 15.5) {
+  if (z < BLDG_SHOW_ZOOM) {
     zoomHintText.textContent = "放大至街區顯示 3D 建物";
     zoomHint.hidden = false;
   } else if (bldgTruncated) {
@@ -856,7 +1045,7 @@ function syncZoomHint() {
 document.getElementById("zoomInBtn").addEventListener("click", () => {
   if (!MAP_OK) return;
   const z = map.getZoom();
-  map.easeTo({ zoom: z < 15.5 ? 16.2 : Math.min(18.5, z + 1), duration: 400 });
+  map.easeTo({ zoom: z < BLDG_SHOW_ZOOM ? 16.2 : Math.min(18.5, z + 1), duration: 400 });
 });
 
 // ── 地圖診斷：只有網址加 ?debug=1 時才在地圖上顯示狀態 ──
@@ -904,14 +1093,25 @@ let timer, bldgSeq = 0, bldgBox = "";
 async function loadBuildings() {
   if (!MAP_OK || !mapReady) return;
   const seq = ++bldgSeq;
-  if (map.getZoom() < 15.5) {
+  const z = map.getZoom();
+  if (z < BLDG_SHOW_ZOOM) {
     bldgTruncated = false;
     syncZoomHint();
-    if (bldgBox) { map.removeFeatureState({ source: "bldg" }); map.getSource("bldg").setData(EMPTY_FC); bldgIdsByUid.clear(); bldgIdsByAddr.clear(); bldgBox = ""; }
+    clearTimeout(bldgLoadTimer); bldgLoadingEl.hidden = true;
+    // 略微留白再清資料（zoom < 15.05），讓 15.7→15.2 的淡出動畫走完不突兀閃失
+    if (bldgBox && z < BLDG_CLEAR_ZOOM) {
+      map.removeFeatureState({ source: "bldg" });
+      map.getSource("bldg").setData(EMPTY_FC);
+      bldgIdsByUid.clear(); bldgIdsByAddr.clear(); labelCandidates = [];
+      bldgBox = "";
+      scheduleLabels();
+    }
     return;
   }
   const box = snapBox(map.getBounds(), 0.005);
   if (box === bldgBox) { syncZoomHint(); return; }
+  clearTimeout(bldgLoadTimer);
+  bldgLoadTimer = setTimeout(() => { if (seq === bldgSeq) bldgLoadingEl.hidden = false; }, 180);
   try {
     const r = await fetch(`/api/buildings?bbox=${box}`);
     if (!r.ok) return;
@@ -921,12 +1121,16 @@ async function loadBuildings() {
     // feature id 是每次回應的流水號：換範圍後同一個 id 會是別棟，舊的選中／Hover 狀態要先清掉，否則會染到別棟
     map.removeFeatureState({ source: "bldg" });
     map.getSource("bldg").setData(data);
-    if (selectedUid) setBldgState("uid", selectedUid, { selected: true });
+    if (selectedTarget) setBldgState(selectedTarget.prop, selectedTarget.val, { selected: true });
     if (hoverTarget) setBldgState(hoverTarget.prop, hoverTarget.val, { hover: true });
     bldgTruncated = !!data.truncated;
     bldgBox = box;
     syncZoomHint();
+    scheduleLabels();
   } catch (e) { console.error("建物載入失敗", e); }
+  finally {
+    if (seq === bldgSeq) { clearTimeout(bldgLoadTimer); bldgLoadingEl.hidden = true; }
+  }
 }
 function saveMapView() {
   if (!MAP_OK) return;
@@ -1072,6 +1276,7 @@ function syncDrawer() {
     prevHasResult = hasResult;
     if (MAP_OK && NARROW.matches) setTimeout(() => map.resize(), 240);
   }
+  scheduleLabels();
 }
 function setDrawerMode(mode) {
   pickBox.hidden = mode !== "pick";
@@ -1198,12 +1403,17 @@ const NARROW = matchMedia("(max-width: 760px)");
 const focusZoom = desk => NARROW.matches ? 17 : desk;
 const focusPitch = () => NARROW.matches ? 45 : 55;
 // 高樓：鏡頭稍微拉遠、壓低傾角，選中的建物才不會塞滿畫面看不到周邊。
-// 30 多層拉遠 0.75 級、傾角少 20 度；只有 60 層以上的超高樓才拉遠到 1.5 級（範圍變大會多載入建物）
+// 同時保留縮放下限（>=15.65）與最低傾角，避免手機查 101 時退到 3D 建物消失門檻或失去立體感
 const tallView = (view, floors) => {
   const f = Number(floors) || 0;
   if (f <= 12) return view;
   const t = Math.log2(f / 12) / 1.5;  // 12 層 0、34 層 1、101 層約 2
-  return { ...view, zoom: view.zoom - 0.75 * Math.min(2, t), pitch: view.pitch - 20 * Math.min(1, t) };
+  const minPitch = NARROW.matches ? 32 : 35;
+  return {
+    ...view,
+    zoom: Math.max(15.65, view.zoom - 0.75 * Math.min(2, t)),
+    pitch: Math.max(minPitch, view.pitch - 20 * Math.min(1, t)),
+  };
 };
 function viewOf(door, bldg) {
   const view = tallView({ center: [door.lon, door.lat], zoom: focusZoom(18), pitch: focusPitch() }, bldg?.floors_above ?? door.floors_above);
@@ -1219,15 +1429,24 @@ function setPin(r) {
   if (!mapReady) { map.once("load", () => setPin(r)); return; }
   map.getSource("pin")?.setData(r ? { type: "Point", coordinates: [r.lon, r.lat] } : EMPTY_FC);
 }
-function select(uid) {
-  const next = uid || "";
-  if (selectedUid && selectedUid !== next) setBldgState("uid", selectedUid, { selected: false });
-  selectedUid = next;
-  if (!mapReady) { map.once("load", () => select(selectedUid)); return; }
-  const flt = selectedUid ? ["all", ["==", ["get", "uid"], selectedUid], GROUND_FILTER] : NONE_FILTER;
+function matchBldgFilter(target) {
+  if (!target) return NONE_FILTER;
+  if (target.prop === "uid") {
+    return ["all", ["any", ["==", ["get", "uid"], target.val], ["==", ["get", "parent"], target.val]], GROUND_FILTER];
+  }
+  return ["all", ["==", ["get", target.prop], target.val], GROUND_FILTER];
+}
+function select(val, prop = "uid") {
+  const next = val ? { prop, val } : null;
+  if (selectedTarget && (selectedTarget.prop !== next?.prop || selectedTarget.val !== next?.val)) {
+    setBldgState(selectedTarget.prop, selectedTarget.val, { selected: false });
+  }
+  selectedTarget = next;
+  if (!mapReady) { map.once("load", () => select(selectedTarget?.val || "", selectedTarget?.prop || "uid")); return; }
+  const flt = matchBldgFilter(selectedTarget);
   map.setFilter("bldg-sel", flt);
   map.setFilter("bldg-sel-glow", flt);
-  if (selectedUid) setBldgState("uid", selectedUid, { selected: true });
+  if (selectedTarget) setBldgState(selectedTarget.prop, selectedTarget.val, { selected: true });
 }
 
 // ── 區域統計快取（走勢圖與「本區概況」共用，同區不重複抓；背景抓取採低優先權） ──
@@ -1323,10 +1542,16 @@ function addrBarHtml(text, extraNote, queryForMap, lat, lon) {
 // 各樓層用途：3 行以內直接列，超過就收起來（超高樓可能有近十行，卡片會被拉很長）
 function uflHtml(text) {
   if (!text) return "";
-  const rows = text.split("；").map(x => `<div>${esc(x)}</div>`).join("");
-  const n = text.split("；").length;
-  return n <= 3 ? `<div class="ufl">${rows}</div>`
-    : `<details class="ufl-fold"><summary>展開各樓層用途（${n} 項）</summary><div class="ufl">${rows}</div></details>`;
+  const parts = text.split("；");
+  const rows = parts.map(x => `<div>${esc(x)}</div>`).join("");
+  return parts.length <= 3 ? `<div class="ufl">${rows}</div>`
+    : `<details class="ufl-fold"><summary>各樓層用途（${parts.length} 項）</summary><div class="ufl">${rows}</div></details>`;
+}
+
+// 去除建物備註中與標題相同的名稱段，避免標題與下方備註重複出現建案名
+function cleanBldgNote(note, bldgName) {
+  if (!note) return "";
+  return note.split("；").map(s => s.trim()).filter(s => s && s !== bldgName).join("；");
 }
 
 // ── 整合後的主結果卡片（突出建物／建案名稱、卡片式地址與按鈕、消除原始超連結感） ──
@@ -1376,6 +1601,12 @@ function renderCard(r, opts = {}) {
   const confHtml = confBadge(r.confidence);
   const chipsBlock = showRisk ? riskChipsHtml(r, confHtml)
     : (confHtml ? `<div class="chips" aria-label="資料信心">${confHtml}</div>` : "");
+  const bldgNote = bldg ? cleanBldgNote(bldg.note, bldgName) : "";
+  const addrCounty = bldg?.county || r.county || "";
+  const addrsHtml = bldg?.addresses?.length ? `<details class="addrs-fold fold-card"><summary>查看同棟門牌（顯示 ${bldg.addresses.length}${bldg.n_units > bldg.addresses.length ? ` / 共 ${bldg.n_units}` : ""} 筆）</summary><div class="addrs">${bldg.addresses.map(a => {
+    const fullAddr = addrCounty && !a.startsWith(addrCounty) ? `${addrCounty}${a}` : a;
+    return `<button type="button" class="addr-item" data-addr="${esc(fullAddr)}">${esc(a)}</button>`;
+  }).join("")}</div></details>` : "";
   return `<div class="card">
     ${bldgName ? `<div class="bldg-head"><div class="bldg-name">${esc(bldgName)}</div>${closeBtn}</div>` : ""}
     <div class="card-top">
@@ -1420,9 +1651,9 @@ function renderCard(r, opts = {}) {
       ${bldg && bldg.n_units ? `<dt>同棟門牌</dt><dd>${esc(bldg.n_units)} 個</dd>` : ""}
     </dl>
     ${areaLink ? `<a class="area-bar" id="areaBar" href="${areaLink}"><span>${esc(areaLabel)}區域概況</span><span class="area-go">區域統計 ›</span></a>` : ""}
-    ${bldg && bldg.note && bldg.note !== bldgName ? `<div class="note">${bldg.osm ? "OSM 建物：" : ""}${esc(bldg.note)}</div>` : ""}
+    ${bldgNote ? `<div class="note">${bldg.osm ? "OSM 建物：" : ""}${esc(bldgNote)}</div>` : ""}
     ${bldg && String(bldg.source || "").includes("建照套繪") ? `<div class="note">臺北市建照套繪圖是一張建照一個外框，只記最高樓層；同一張建照裡較低的部分（裙樓、附屬建物等）也會被畫成同樣高度。</div>` : ""}
-    ${bldg && bldg.addresses?.length ? `<details class="addrs-fold fold-card"><summary>查看同棟門牌（顯示 ${bldg.addresses.length}${bldg.n_units > bldg.addresses.length ? ` / 共 ${bldg.n_units}` : ""} 筆）</summary><div class="addrs">${bldg.addresses.map(esc).join("<br>")}</div></details>` : ""}
+    ${addrsHtml}
   </div>`;
 }
 
@@ -1514,7 +1745,9 @@ async function doLookup(q, via) {
     if (via === "init") map.jumpTo(view);
     else map.flyTo(view);
   }
-  select(uid);
+  if (uid) select(uid, "uid");
+  else if (fullQ && r.lon != null) select(fullQ, "addr");
+  else select("");
   // 查無門牌（沒樓層、沒建物、沒門牌座標）：只顯示一行說明和「你是不是要找」，不畫空白欄位與災害區塊
   if (r.confidence === "無" && r.lon == null && r.floors_above == null && !uid) {
     const items = (await fetch(`/api/suggest?q=${encodeURIComponent(q)}`).then(x => x.ok ? x.json() : []).catch(() => []))
@@ -1524,12 +1757,13 @@ async function doLookup(q, via) {
     resultEl.innerHTML = `<div class="card nf-card">
       <div class="bldg-head"><div class="bldg-name">查無此門牌</div><button type="button" class="close-btn result-close" aria-label="關閉詳情" title="關閉詳情">×</button></div>
       <p class="note">找不到「${esc(fullQ)}」。請確認縣市、路名與門牌號碼${where ? `；${where}` : "。"}</p>
-      ${items.length ? `<div class="didyou"><h2>你是不是要找</h2>${items.map(sgHtml).join("")}</div>` : ""}
+      ${items.length ? `<div class="didyou"><h2>你是不是要找</h2>${items.map((x, i) => sgHtml(x, i, false)).join("")}</div>` : ""}
       <button type="button" class="primary-btn again bottom-again mob-only">查詢其他地址</button>
     </div>`;
     syncDrawer();
     drawerEl.scrollTop = 0;
     announce(`查無此門牌：${fullQ}${items.length ? `，有 ${items.length} 個相近的門牌` : ""}`);
+    if (NARROW.matches && via !== "init") window.scrollTo({ top: 0, behavior: "smooth" });
     return;
   }
   resultEl.innerHTML = renderCard(r, { isBldg: false, bldg, noCoord });
@@ -1549,7 +1783,7 @@ async function doLookup(q, via) {
     const items = (await fetch(`/api/suggest?q=${encodeURIComponent(q)}`).then(x => x.ok ? x.json() : []).catch(() => []))
       .filter(x => x.kind !== "road" && x.text !== r.normalized);
     if (items.length && seq === resultSeq) resultEl.insertAdjacentHTML("beforeend",
-      `<div class="didyou"><h2>你是不是要找</h2>${items.map(sgHtml).join("")}</div>`);
+      `<div class="didyou"><h2>你是不是要找</h2>${items.map((x, i) => sgHtml(x, i, false)).join("")}</div>`);
   }
 }
 
@@ -1570,9 +1804,10 @@ document.querySelector(".quick-hint").addEventListener("click", e => {
 const qEl = document.getElementById("q"), suggEl = document.getElementById("sugg");
 let suggItems = [], suggOn = -1, suggTimer, suggSeq = 0, suggAbort = null;
 const suggCache = new Map();
-function sgHtml(x, i) {
+function sgHtml(x, i, inList = true) {
   const dot = x.has ? `<span class="dot" aria-hidden="true">●</span> ` : "";
-  return `<button type="button" class="sg" role="option" id="sg-${i}" aria-selected="false" data-text="${esc(x.kind === "name" ? x.addr : x.text)}" data-kind="${esc(x.kind)}">${dot}${esc(x.text)}`
+  const a11y = inList ? ` role="option" id="sg-${i}" aria-selected="false"` : "";
+  return `<button type="button" class="sg"${a11y} data-text="${esc(x.kind === "name" ? x.addr : x.text)}" data-kind="${esc(x.kind)}">${dot}${esc(x.text)}`
     + `${x.hint ? `<small>${esc(x.hint)}</small>` : ""}</button>`;
 }
 function hideSugg() {
@@ -1583,7 +1818,7 @@ function hideSugg() {
 }
 function renderSugg(items, heading = "") {
   suggItems = items; suggOn = -1;
-  suggEl.innerHTML = (heading ? `<div class="sg-head">${esc(heading)}</div>` : "") + items.map(sgHtml).join("");
+  suggEl.innerHTML = (heading ? `<div class="sg-head">${esc(heading)}</div>` : "") + items.map((x, i) => sgHtml(x, i, true)).join("");
   suggEl.hidden = !items.length;
   qEl.setAttribute("aria-expanded", String(items.length > 0));
   qEl.removeAttribute("aria-activedescendant");
@@ -1656,7 +1891,14 @@ qEl.addEventListener("keydown", e => {
 });
 qEl.addEventListener("blur", () => setTimeout(hideSugg, 150));
 document.getElementById("result").addEventListener("click", e => {
-  const b = e.target.closest(".sg"); if (b) chooseSugg(b.dataset.text, b.dataset.kind);
+  const b = e.target.closest(".sg"); if (b) { chooseSugg(b.dataset.text, b.dataset.kind); return; }
+  const addrBtn = e.target.closest(".addr-item");
+  if (addrBtn) {
+    const addr = addrBtn.dataset.addr;
+    qEl.value = addr; lastSubmitted = addr; syncClear(); hideSugg();
+    doLookup(addr, "door");
+    return;
+  }
   const chip = e.target.closest('a.chip[href="#risk-detail"]');
   if (chip) {
     const target = document.getElementById("risk-detail");
@@ -2005,8 +2247,8 @@ function setHover(next) {
   if (hoverTarget) setBldgState(hoverTarget.prop, hoverTarget.val, { hover: false });
   hoverTarget = next;
   if (!MAP_OK || !mapReady) return;
-  const flt = next && !(next.prop === "uid" && next.val === selectedUid)
-    ? ["all", ["==", ["get", next.prop], next.val], GROUND_FILTER] : NONE_FILTER;
+  const sameAsSel = next && selectedTarget && next.prop === selectedTarget.prop && next.val === selectedTarget.val;
+  const flt = next && !sameAsSel ? matchBldgFilter(next) : NONE_FILTER;
   map.setFilter("bldg-hover", flt);
   if (next) setBldgState(next.prop, next.val, { hover: true });
 }
@@ -2019,7 +2261,7 @@ if (MAP_OK) {
     if (!NARROW.matches && e.point.x < (dockEl.offsetWidth || 384) + 32) {
       map.easeTo({ center: [e.lngLat.lng, e.lngLat.lat], padding: mapPadding(), duration: 280 });
     }
-    if (p.pillar) { qEl.value = p.addr; lastSubmitted = p.addr; syncClear(); doLookup(p.addr, "pillar"); }
+    if (p.pillar) { qEl.value = p.addr; lastSubmitted = p.addr; syncClear(); select(p.addr, "addr"); doLookup(p.addr, "pillar"); }
     else showBuilding(p.uid);
   });
   if (matchMedia("(hover: hover)").matches) {
@@ -2030,7 +2272,8 @@ if (MAP_OK) {
       setHover(p.uid ? { prop: "uid", val: p.uid } : p.addr ? { prop: "addr", val: p.addr } : null);
       const title = p.name || (p.pillar ? p.addr : "");
       const fl = p.floors != null ? `地上 ${esc(p.floors)} 層` : "樓層未知";
-      bldgTip.innerHTML = `${title ? `<b>${esc(title)}</b><br>` : ""}${fl}<small>點擊查看詳情</small>`;
+      const sub = p.pillar ? "依門牌估繪方柱・點擊查看詳情" : "點擊查看詳情";
+      bldgTip.innerHTML = `${title ? `<b>${esc(title)}</b><br>` : ""}${fl}<small>${sub}</small>`;
       bldgTip.hidden = false;
       const maxL = mapWrap.clientWidth - bldgTip.offsetWidth - 16;
       const x = Math.min(Math.max(e.point.x, 8), Math.max(8, maxL));

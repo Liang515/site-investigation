@@ -36,11 +36,12 @@ SOURCE_LABEL = {"alias": "建案別名", "presale": "預售建案", "osm": "建�
 SUGGEST_MAX = 6
 ODD_BASE = re.compile(r"地號$|[、，,與]")  # 地號、多個地段號、描述文字（「…與…轉角」）都不是門牌
 MULTI_NO = re.compile(r"(\d+)(?:[、，,及]\d+)+號")
-DOOR_NO = re.compile(r"\d\s*[號号]")
+DOOR_NO = re.compile(r"\d\s*[號号](?:\s*$|之\d|[一二三四五六七八九十\d]+\s*[樓楼F])")
 
 
 def maybe_name(text: str) -> bool:
-    """輸入可能是建物／建案名稱：沒有「數字＋號」。名稱常帶數字（雙橡園2925、摩天31），不能一有數字就當門牌。"""
+    """輸入可能是建物／建案名稱：沒有門牌號碼（結尾或接「之N／樓」的「數字＋號」）。
+    建案名稱常帶數字或「1號院」等字樣（雙橡園2925、摩天31、市政1號院），不能一有數字＋號就當門牌。"""
     return bool(text) and not DOOR_NO.search(text)
 
 
@@ -165,6 +166,8 @@ def search(con, text: str, limit: int = SUGGEST_MAX) -> list[dict]:
     try:
         rows = con.execute("""
             SELECT name, county, town, base, source FROM bldg_names WHERE contains(key, $k)
+            QUALIFY row_number() OVER (PARTITION BY key, county, town
+                                       ORDER BY source = 'alias' DESC, n DESC, base) = 1
             ORDER BY key = $k DESC, source = 'alias' DESC, starts_with(key, $k) DESC, n DESC, length(key)
             LIMIT $lim""", {"k": k, "lim": limit}).fetchall()
     except duckdb.CatalogException:

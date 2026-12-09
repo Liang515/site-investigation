@@ -650,3 +650,46 @@ def test_osm_building_borrows_doors_from_same_city_outline(monkeypatch):
         assert other["n_units"] == 1 and other["addresses"] == ["西屯區別路1號"]
     finally:
         server._has_table.cache_clear()
+
+
+def test_city_building_n_units_counts_distinct_bases_not_floor_rows(monkeypatch):
+    """addresses 是每戶／每樓層一列：n_units 要算不重複門牌數，不把同一個門牌的 40 戶算成 40 個門牌，
+    也不會因此讓 OSM 外框誤借只有同一個門牌的市府外框。"""
+    import shapely
+
+    poly = shapely.to_wkb(shapely.box(120.6000, 24.1000, 120.6010, 24.1010))
+    con = duckdb.connect()
+    con.execute("""CREATE TABLE osm_meta (uid VARCHAR, name VARCHAR, building VARCHAR, levels INT, trade_floors INT,
+                   height DOUBLE, minlon DOUBLE, maxlon DOUBLE, minlat DOUBLE, maxlat DOUBLE,
+                   curated_floors INT, permit_floors INT)""")
+    con.execute("CREATE TABLE osm_buildings (uid VARCHAR, minlon DOUBLE, maxlon DOUBLE, minlat DOUBLE, maxlat DOUBLE, wkb BLOB)")
+    con.execute("CREATE TABLE door_osm (osm_uid VARCHAR, county VARCHAR, town VARCHAR, base VARCHAR)")
+    con.execute("""CREATE TABLE buildings (uid VARCHAR, county VARCHAR, source VARCHAR, floors_above INT, floors_below INT,
+                   structure VARCHAR, btype VARCHAR, year INT, year_kind VARCHAR, lon DOUBLE, lat DOUBLE,
+                   minlon DOUBLE, maxlon DOUBLE, minlat DOUBLE, maxlat DOUBLE, wkb BLOB)""")
+    con.execute("CREATE TABLE addresses (county VARCHAR, town VARCHAR, base VARCHAR, lon DOUBLE, lat DOUBLE, bldg_uid VARCHAR)")
+    con.execute("CREATE TABLE bldg_name_uid (uid VARCHAR, name VARCHAR)")
+    con.execute("INSERT INTO osm_meta VALUES ('osm:1', NULL, 'yes', 26, NULL, NULL, 120.6, 120.601, 24.1, 24.101, NULL, NULL)")
+    con.execute("INSERT INTO osm_buildings VALUES ('osm:1', 120.6, 120.601, 24.1, 24.101, ?)", [poly])
+    con.execute("INSERT INTO door_osm VALUES ('osm:1', '臺中市', '西屯區', '市政北二路61號')")
+    con.execute("""INSERT INTO buildings VALUES
+        ('tc:1', '臺中市', '臺中市建物圖114', 25, NULL, NULL, NULL, NULL, NULL, 120.6005, 24.1005,
+         120.6, 120.601, 24.1, 24.101, ?)""", [poly])
+    con.execute("INSERT INTO bldg_name_uid VALUES ('tc:1', '寶輝花園廣場')")
+    # 同一個門牌有 10 層／戶列
+    con.executemany("INSERT INTO addresses VALUES ('臺中市', '西屯區', '市政北二路61號', 120.6005, 24.1005, 'tc:1')",
+                    [() for _ in range(10)])
+    monkeypatch.setattr(server, "_cur", con.cursor)
+    server._has_table.cache_clear()
+    server._has_column.cache_clear()
+    try:
+        city = server._building("tc:1", risk=False)
+        assert city["n_units"] == 1 and city["addresses"] == ["西屯區市政北二路61號"]
+        osm = server._osm_building("osm:1", risk=False)
+        # OSM 本身已有 1 個門牌、市府外框也只有 1 個不重複門牌：不誤借；但重疊名稱要能借到 bldg_name_uid
+        assert osm["n_units"] == 1
+        assert "門牌依重疊的市府建物外框" not in osm["note"]
+        assert osm["name"] == "寶輝花園廣場"
+    finally:
+        server._has_table.cache_clear()
+        server._has_column.cache_clear()

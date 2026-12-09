@@ -79,4 +79,19 @@ def test_uid_aliases(monkeypatch, tmp_path, capsys):
 
 def test_maybe_name_allows_digits_without_door_number():
     assert names.maybe_name("雙橡園2925") and names.maybe_name("摩天31") and names.maybe_name("台北之星")
+    assert names.maybe_name("市政1號院") and names.maybe_name("富邑皇邸23號苑")
     assert not names.maybe_name("市政路27號") and not names.maybe_name("仁平街 99 号") and not names.maybe_name("")
+    assert not names.maybe_name("忠孝東路四段100號5樓") and not names.maybe_name("中正東路二段27號之1")
+
+
+def test_search_dedups_same_name_same_town():
+    """同一建案在同一個行政區有多個代表門牌（多棟別名）時，建議清單只列一筆，不佔滿下拉空間。"""
+    con = duckdb.connect()
+    rows = [
+        ("摩天31", "摩天31", "新北市", "淡水區", "新春街180號", "alias", 0),
+        ("摩天31", "摩天31", "新北市", "淡水區", "新春街190號", "alias", 0),
+        ("摩天31", "摩天31", "新北市", "淡水區", "中山北路一段255號", "alias", 0),
+    ]
+    con.register("r", pd.DataFrame(rows, columns=["key", "name", "county", "town", "base", "source", "n"]))
+    con.execute("CREATE TABLE bldg_names AS SELECT * FROM r")
+    assert len(names.search(con, "摩天31")) == 1
