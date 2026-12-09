@@ -1336,7 +1336,8 @@ function renderCard(r, opts = {}) {
   const showRisk = isBldg || (r.normalized && r.confidence !== "待確認");
   const shareUrl = location.href;
   const curYear = new Date().getFullYear();
-  const ageV = r.year ? (r.year > curYear ? "尚未完工" : `${curYear - r.year} 年`) : "—";
+  // 臺中建物圖的年份是圖資更新年，不是興建年：不換算成屋齡，只在小字註明
+  const ageV = r.year && r.year_kind !== "圖資更新年" ? (r.year > curYear ? "尚未完工" : `${curYear - r.year} 年`) : "—";
   const ageS = r.year ? `${esc(r.year_kind || (r.year > curYear ? "預計" : "年份"))}\u00a0${esc(r.year)}` : "";
   const btypeSubMap = { "同棟實價": "同棟實價", "建物圖資": "建物圖資", "OSM": "OSM 標註" };
   const hasEntity = isBldg || (r.confidence !== "待確認" && (r.level || r.floors_above != null));

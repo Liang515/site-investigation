@@ -530,13 +530,19 @@ def api_lookup(q: str, via: str | None = None, bg: BackgroundTasks = None):
 
 def _fill_from_building(r: dict, uid: str) -> None:
     """門牌自己沒有實價／使照時，屋齡、使用分區、用途改用同一棟其他門牌的（和點地圖建物看到的一致），
-    並標明「同棟」。只補空的欄位；借用附近別棟門牌或整棟只有這一個門牌時不補。"""
-    if all(r.get(k) is not None for k in ("year", "zoning", "usage")):
+    並標明「同棟」。只補空的欄位；借用附近別棟門牌或整棟只有這一個門牌時不補。
+    OSM 外框只對到這個門牌時，改用門牌所在的市府外框（bldg_uid）的門牌。
+    臺中建物圖的「圖資更新年」不是屋齡，同棟有建築完成年時改用同棟的。"""
+    weak_year = r.get("year_kind") == "圖資更新年"
+    if not weak_year and all(r.get(k) is not None for k in ("year", "zoning", "usage")):
         return
     doors, note = _building_doors(uid, r.get("lon"), r.get("lat"))
+    alt = r.get("bldg_uid")
+    if (note or len(doors) < 2) and alt and alt != uid:
+        doors, note = _building_doors(alt, r.get("lon"), r.get("lat"))
     if note or len(doors) < 2:
         return
-    if r.get("year") is None:
+    if r.get("year") is None or weak_year:
         a = building_attrs(_cur(), doors, floors=r.get("floors_above"))  # 只取總樓層和本門牌相同的實價
         if a.get("year") is not None:
             r["year"], r["year_kind"] = a["year"], f"{a.get('year_kind') or '年份'}（同棟）"
@@ -853,7 +859,7 @@ def _door_uids(uid: str) -> list[str]:
 def _building_doors(uid: str, lon, lat, *, uids: list[str] | None = None) -> tuple[list[tuple], str | None]:
     """棟內門牌（含座標），供建物風險資訊用；沒有就找 NEAR_DOOR_M 內最近的門牌。回傳 (門牌, 說明)。"""
     cur = _cur()
-    if uid.startswith(OSM_TABLE):
+    if uid.startswith(OSM_TABLE) and uids is None:
         sql = """SELECT o.county, o.town, o.base, avg(a.lon) AS lon FROM door_osm o
                  LEFT JOIN addresses a USING (county, town, base) WHERE o.osm_uid = ? GROUP BY ALL LIMIT 200"""
         arg = uid
@@ -994,26 +1000,34 @@ def _osm_part(uid: str, risk: bool = True) -> dict:
     return out
 
 
-def _overlap_city_name(cur, uid: str) -> str | None:
-    """OSM 建物自己的門牌查不到名稱時，借重疊最多、且有名稱的市府外框（和地圖 Hover 同一規則）。
-    建案名稱常掛在被 OSM 蓋掉的那棟的門牌上（例：預售建案的代表門牌）。"""
+def _overlap_city(cur, uid: str) -> list[tuple[float, str, bool]]:
+    """和 OSM 建物重疊、且重疊達較小一方一半以上的市府外框，重疊大的在前：(重疊面積, uid, 是否為同一棟)。
+    同一棟＝重疊各佔雙方一半以上；只滿足「較小一方」時可能是一個大外框蓋住好幾棟。"""
     import shapely
 
+    if not _has_table("buildings"):
+        return []
     r = cur.execute("""SELECT wkb, minlon, maxlon, minlat, maxlat FROM osm_buildings
                        WHERE uid = ? AND wkb IS NOT NULL""", [uid]).fetchone()
     if not r:
-        return None
+        return []
     g = shapely.from_wkb(r[0])
     if not g.area:
-        return None
+        return []
     cands = []
     for cu, w in cur.execute("""SELECT uid, wkb FROM buildings WHERE wkb IS NOT NULL
                                AND maxlon >= ? AND minlon <= ? AND maxlat >= ? AND minlat <= ?""", r[1:]).fetchall():
         cg = shapely.from_wkb(w)
         a = shapely.intersection(g, cg).area if cg.area else 0
         if a and a >= 0.5 * min(g.area, cg.area):
-            cands.append((a, cu))
-    for _, cu in sorted(cands, reverse=True):
+            cands.append((a, cu, a >= 0.5 * max(g.area, cg.area)))
+    return sorted(cands, reverse=True)
+
+
+def _overlap_city_name(cur, uid: str, cands: list | None = None) -> str | None:
+    """OSM 建物自己的門牌查不到名稱時，借重疊最多、且有名稱的市府外框（和地圖 Hover 同一規則）。
+    建案名稱常掛在被 OSM 蓋掉的那棟的門牌上（例：預售建案的代表門牌）。"""
+    for _, cu, _ in (_overlap_city(cur, uid) if cands is None else cands):
         doors = cur.execute("SELECT DISTINCT county, town, base FROM addresses WHERE list_contains(?, bldg_uid)",
                             [_door_uids(cu)]).fetchall()
         by_town: dict[tuple, list[str]] = defaultdict(list)
@@ -1071,8 +1085,28 @@ def _osm_building(uid: str, risk: bool = True) -> dict:
             name = _project_name(cur, county, door_rows[0][1], bases)
         elif (alias := _project_name(cur, county, door_rows[0][1], bases, alias_only=True)) and alias not in name:
             name = f"{alias}（{name}）"
-    if not name and _has_table("buildings"):
-        name = _overlap_city_name(cur, uid)
+    # OSM 外框只對到 0～1 個門牌、同一棟的市府外框門牌較多時（門牌點常落在兩個外框不重疊的那一塊），
+    # 改用市府外框的門牌：同棟門牌、構造、屋齡、用途、分區才不會整片空白（和查地址看到的一致）
+    city_uids = None
+    cands = _overlap_city(cur, uid) if n <= 1 or not name else []
+    if n <= 1:
+        for _, cu, same in cands:
+            if not same:
+                continue
+            uids = _door_uids(cu)
+            rows = cur.execute("""SELECT county, town, base, sum(count(*)) OVER () FROM addresses
+                                  WHERE list_contains(?, bldg_uid) GROUP BY ALL ORDER BY 2, 3 LIMIT 30""",
+                               [uids]).fetchall()
+            if rows and int(rows[0][3]) > n:
+                door_rows, city_uids = rows, uids
+                addrs = [t + b for _, t, b, _ in rows]
+                n = int(rows[0][3])
+                county = rows[0][0]
+                if not name:
+                    name = _project_name(cur, county, rows[0][1], [b for _, _, b, _ in rows])
+            break
+    if not name:
+        name = _overlap_city_name(cur, uid, cands)
     below = year = None
     if cf is not None:  # 人工校正的地下樓層、竣工年
         below, year = cur.execute(
@@ -1101,7 +1135,9 @@ def _osm_building(uid: str, risk: bool = True) -> dict:
         if d := _floors_from_doors(full):
             out.update({k: d[k] for k in ("floors_above", "floors_below", "source")})
             out["note"] = "；".join(x for x in [d["note"], name] if x)
-    return _with_risk(out) if risk else out
+    if city_uids is not None:
+        out["note"] = "；".join(x for x in [out["note"], "門牌依重疊的市府建物外框"] if x)
+    return _with_risk(out, uids=city_uids) if risk else out
 
 
 @app.get("/api/building/{uid}")

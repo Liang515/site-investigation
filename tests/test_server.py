@@ -572,3 +572,70 @@ def test_lookup_fills_year_zoning_from_same_building(monkeypatch):
     monkeypatch.setattr(server, "_building_doors", lambda uid, lon, lat: (doors, "這棟建物沒有門牌"))
     server._fill_from_building(lone, "osm:1")
     assert lone["year"] is None and lone["zoning"] is None
+
+
+def test_lookup_fill_falls_back_to_city_outline(monkeypatch):
+    # OSM 外框只對到自己一個門牌時，改用門牌所在市府外框的同棟門牌；「圖資更新年」不是屋齡，同棟有建築完成年就換掉
+    doors = [("臺中市", "西屯區", "某路1號", 120.6), ("臺中市", "西屯區", "某路3號", 120.6)]
+    by_uid = {"osm:1": doors[:1], "tc:1": doors}
+    monkeypatch.setattr(server, "_building_doors", lambda uid, lon, lat: (by_uid[uid], None))
+    monkeypatch.setattr(server, "building_attrs", lambda cur, d, floors=None: {"year": 2015, "year_kind": "建築完成年"})
+    monkeypatch.setattr(server, "building_risk", lambda cur, d: {
+        "zoning": "商業區", "usage": "辦公室", "usage_floors": None, "usage_source": "實價登錄"})
+    monkeypatch.setattr(server, "_cur", lambda: None)
+
+    r = {"year": 2025, "year_kind": "圖資更新年", "zoning": None, "usage": None, "floors_above": 38,
+         "lon": 120.6, "lat": 24.1, "bldg_uid": "tc:1"}
+    server._fill_from_building(r, "osm:1")
+    assert (r["year"], r["year_kind"]) == (2015, "建築完成年（同棟）")
+    assert (r["zoning"], r["usage"]) == ("商業區", "辦公室")
+
+    # 市府外框也只有這個門牌：不補，也不動原本的值
+    by_uid["tc:1"] = doors[:1]
+    lone = {"year": 2025, "year_kind": "圖資更新年", "zoning": None, "usage": None, "bldg_uid": "tc:1"}
+    server._fill_from_building(lone, "osm:1")
+    assert (lone["year"], lone["zoning"]) == (2025, None)
+
+
+def test_osm_building_borrows_doors_from_same_city_outline(monkeypatch):
+    """點 OSM 建物：自己只對到一個門牌、同一棟的市府外框門牌較多時，同棟門牌改用市府外框的；
+    市府外框只是蓋住一大片（例如整個街廓）時不借。"""
+    import shapely
+
+    osm_a = shapely.to_wkb(shapely.box(120.6000, 24.1000, 120.6010, 24.1010))
+    city_a = shapely.to_wkb(shapely.box(120.6001, 24.1001, 120.6012, 24.1012))  # 同一棟，略有偏移
+    osm_b = shapely.to_wkb(shapely.box(120.6100, 24.1100, 120.6102, 24.1102))
+    city_b = shapely.to_wkb(shapely.box(120.6090, 24.1090, 120.6120, 24.1120))  # 整個街廓
+    con = duckdb.connect()
+    con.execute("""CREATE TABLE osm_meta (uid VARCHAR, name VARCHAR, building VARCHAR, levels INT, trade_floors INT,
+                   height DOUBLE, minlon DOUBLE, maxlon DOUBLE, minlat DOUBLE, maxlat DOUBLE,
+                   curated_floors INT, permit_floors INT)""")
+    con.execute("""CREATE TABLE osm_buildings (uid VARCHAR, minlon DOUBLE, maxlon DOUBLE, minlat DOUBLE, maxlat DOUBLE,
+                   wkb BLOB)""")
+    con.execute("CREATE TABLE door_osm (osm_uid VARCHAR, county VARCHAR, town VARCHAR, base VARCHAR)")
+    con.execute("""CREATE TABLE buildings (uid VARCHAR, minlon DOUBLE, maxlon DOUBLE, minlat DOUBLE, maxlat DOUBLE,
+                   wkb BLOB)""")
+    con.execute("CREATE TABLE addresses (county VARCHAR, town VARCHAR, base VARCHAR, lon DOUBLE, lat DOUBLE, bldg_uid VARCHAR)")
+    for u, nm, w, b in (("osm:a", "某大樓", osm_a, (120.6000, 120.6010, 24.1000, 24.1010)),
+                        ("osm:b", "某小樓", osm_b, (120.6100, 120.6102, 24.1100, 24.1102))):
+        con.execute("INSERT INTO osm_meta VALUES (?, ?, 'yes', 30, NULL, NULL, ?, ?, ?, ?, NULL, NULL)", [u, nm, *b])
+        con.execute("INSERT INTO osm_buildings VALUES (?, ?, ?, ?, ?, ?)", [u, *b, w])
+    con.execute("INSERT INTO buildings VALUES ('tc:a', 120.6001, 120.6012, 24.1001, 24.1012, ?)", [city_a])
+    con.execute("INSERT INTO buildings VALUES ('tc:b', 120.6090, 120.6120, 24.1090, 24.1120, ?)", [city_b])
+    con.execute("""INSERT INTO door_osm VALUES ('osm:a', '臺中市', '西屯區', '某路8號'),
+                   ('osm:b', '臺中市', '西屯區', '別路1號')""")
+    con.execute("""INSERT INTO addresses VALUES
+        ('臺中市', '西屯區', '某路8號', 120.6005, 24.1005, 'tc:a'), ('臺中市', '西屯區', '某路10號', 120.6011, 24.1011, 'tc:a'),
+        ('臺中市', '西屯區', '某路12號', 120.6011, 24.1011, 'tc:a'),
+        ('臺中市', '西屯區', '別路1號', 120.6101, 24.1101, 'tc:b'), ('臺中市', '西屯區', '別路3號', 120.6110, 24.1110, 'tc:b')""")
+    monkeypatch.setattr(server, "_cur", con.cursor)
+    server._has_table.cache_clear()
+    try:
+        got = server._osm_building("osm:a", risk=False)
+        assert got["n_units"] == 3 and "西屯區某路12號" in got["addresses"]
+        assert "門牌依重疊的市府建物外框" in got["note"]
+        assert server._building_doors("osm:a", None, None, uids=["tc:a"])[0]  # 風險與屬性也用市府外框的門牌
+        other = server._osm_building("osm:b", risk=False)
+        assert other["n_units"] == 1 and other["addresses"] == ["西屯區別路1號"]
+    finally:
+        server._has_table.cache_clear()
