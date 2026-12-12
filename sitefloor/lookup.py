@@ -79,7 +79,8 @@ SELECT idx, min(tlvl) AS tlvl, count(*) AS t_n,
        count(DISTINCT total_floors) AS t_nfloors,
        mode(structure) AS t_structure,
        coalesce(mode(btype) FILTER (WHERE btype IS NOT NULL AND btype <> '其他'), mode(btype)) AS t_btype,
-       max(built_year) AS t_year, max(trade_date) AS t_last,
+       coalesce(mode(built_year) FILTER (WHERE total_floors = fl.fl_floors), max(built_year)) AS t_year,
+       max(trade_date) AS t_last,
        any_value(county) AS t_county, any_value(town) AS t_town,
        string_agg(DISTINCT source, '、') AS t_source
 FROM best LEFT JOIN fl USING (idx) GROUP BY idx
@@ -324,9 +325,24 @@ def _same_btype(btype, spread, s_floors, floors) -> str | None:
     return btype
 
 
-def _resolve_btype(r, floors, b_attr: bool) -> tuple[str | None, str | None]:
+def _rebuilt(p_floors, p_year, p_no, t_floors, t_year, *, p_exact: bool = True, t_exact: bool = True) -> bool:
+    """同門牌有非變更使照的新建使用執照：竣工年明顯晚於實價建築完成年且樓層增加，
+    代表原址已拆除重建，實價屬於改建前舊建物，不應蓋掉新大樓使照。"""
+    if _na(p_floors) or _na(p_year) or _na(t_floors) or _na(t_year):
+        return False
+    if not p_exact and t_exact:
+        return False
+    if "變使" in str(p_no or ""):
+        return False
+    pf, tf = int(p_floors), int(t_floors)
+    if int(p_year) <= int(t_year) + 5:
+        return False
+    return pf >= tf + 2 or (pf > tf and pf >= 1.4 * tf)
+
+
+def _resolve_btype(r, floors, b_attr: bool, *, skip_trade: bool = False) -> tuple[str | None, str | None]:
     """建物型態優先序：本門牌實價（非「其他」）> 同棟實價 > 建物圖資 > OSM 明確標籤 > 本門牌「其他」。"""
-    if not _na(r.t_btype) and r.t_btype != "其他":
+    if not skip_trade and not _na(r.t_btype) and r.t_btype != "其他":
         return r.t_btype, "實價登錄"
     if sb := _same_btype(r.s_btype, r.s_spread, r.s_floors, floors):
         return sb, "同棟實價"
@@ -336,7 +352,7 @@ def _resolve_btype(r, floors, b_attr: bool) -> tuple[str | None, str | None]:
         return r.b_btype, "建物圖資"
     if ob := osm_btype(r.o_btype):
         return ob, "OSM"
-    if not _na(r.t_btype):
+    if not skip_trade and not _na(r.t_btype):
         return r.t_btype, "實價登錄"
     return None, None
 
@@ -360,22 +376,26 @@ def _resolve(r, covered: set[str]) -> dict:
         return {"confidence": "待確認", "note": f"{n} 個行政區都有此門牌，請補鄉鎮市區", "ambiguous": True}
 
     b_attr = r.mrank == 0 or _na(r.osm_uid)  # 門牌已落在 OSM 建物內時，不跨巷借用鄰近（nearest）建照外框的年份與構造
+    rebuilt = _rebuilt(r.p_floors, r.p_year, r.p_no, r.t_floors, r.t_year,
+                       p_exact=not _na(r.p_exact) and bool(r.p_exact), t_exact=(r.tlvl == 2))
+    t_str = None if rebuilt else r.t_structure
+    t_yr = None if rebuilt else r.t_year
     out = {
         "county": r.county if has_addr else r.t_county, "town": r.town if has_addr else r.t_town,
         "floors_below": next((x for x in (r.c_below, r.p_below, r.floors_below if b_attr else None) if not _na(x)), None),
-        "structure": next((x for x in (r.t_structure, r.p_structure, r.b_structure if b_attr else None) if not _na(x)), None),
-        "year": next((x for x in (r.c_year, r.t_year, r.p_year, r.b_year if b_attr else None) if not _na(x)), None),
-        "year_kind": "竣工年（人工校正）" if not _na(r.c_year) else "建築完成年" if not _na(r.t_year) else (
+        "structure": next((x for x in (t_str, r.p_structure, r.b_structure if b_attr else None) if not _na(x)), None),
+        "year": next((x for x in (r.c_year, t_yr, r.p_year, r.b_year if b_attr else None) if not _na(x)), None),
+        "year_kind": "竣工年（人工校正）" if not _na(r.c_year) else "建築完成年" if not _na(t_yr) else (
             "竣工年（使照）" if not _na(r.p_year) else None if (not b_attr or _na(r.b_year)) else r.b_year_kind),
         "level": LEVEL_NAME.get(min((x for x in (r.lvl, r.tlvl) if not _na(x)), default=2)),
     }
-    b, t = r.b_floors, r.t_floors
+    b, t = r.b_floors, None if rebuilt else r.t_floors
     notes = ["門牌點位資料沒有此門牌，請確認門牌存在"] if nb_only else []
     if not _na(t) and r.t_nfloors > 1:
         notes.append("實價登錄紀錄的總樓層不一致，取眾數")
     same_ok = not _na(r.s_floors) and r.s_spread == 0
     # 依實測準確率排序（2026-11-04 驗證，見 scripts/validate*.py）：
-    #   人工校正 > 自己的實價 > 同棟／同點位一致（94–98%）> OSM 同棟一致（97%）> 使用執照（92–96%）> 臺北建照套繪圖、門牌點在外框內（96%）> 同巷（93%）
+    #   人工校正 > 新建使照（原址改建）> 自己的實價 > 同棟／同點位一致（94–98%）> OSM 同棟一致（97%）> 使用執照（92–96%）> 臺北建照套繪圖、門牌點在外框內（96%）> 同巷（93%）
     #   > OSM 樓層（72%）> 同棟不一致（62%）> 其他建物圖（臺中 53%）
     #   > 附近 100 公尺實價（以上都沒有的門牌，多為透天：一致 91%、七成以上 64%；2026-11-10）> 同路 ±40 號一致（82%）
     tp_ok = (not _na(b) and str(r.b_source).startswith(TP_PERMIT_SOURCE) and r.mrank == 0 and r.lvl in (1, 2))
@@ -384,6 +404,10 @@ def _resolve(r, covered: set[str]) -> dict:
         notes.append(f"人工校正（依據：{r.c_source or '未註明'}）")
         if not _na(t) and int(t) != int(r.c_floors):
             notes.append(f"實價登錄記 {int(t)} 層，已校正")
+    elif rebuilt:
+        floors, src = r.p_floors, r.p_source
+        conf = "高" if r.p_source in PERMIT_HIGH and r.p_exact else "中"
+        notes.append(f"取較新的使用執照 {r.p_no}（實價登錄為改建前舊建物：{int(r.t_year)} 年、{int(r.t_floors)} 層）")
     elif not _na(t):
         floors, src = t, r.t_source
         if not _na(b) and int(b) != int(t):
@@ -454,7 +478,7 @@ def _resolve(r, covered: set[str]) -> dict:
         floors, src = None, None
         conf = "無"
         notes.append("建物圖資缺樓層數" if not _na(r.bldg_uid) else "門牌存在，但無實價登錄也無法推估")
-    btype, btype_source = _resolve_btype(r, floors, b_attr)
+    btype, btype_source = _resolve_btype(r, floors, b_attr, skip_trade=rebuilt)
     out.update(floors_above=floors, source=src, btype=btype, btype_source=btype_source)
     out.update(confidence=conf, note="；".join(notes))
     return out
@@ -781,11 +805,13 @@ def _mode(vals: list):
     return min(k for k, c in counts.items() if c == top)
 
 
-def building_attrs(con: duckdb.DuckDBPyConnection, doors, floors: int | None = None) -> dict:
+def building_attrs(con: duckdb.DuckDBPyConnection, doors, floors: int | None = None,
+                   *, min_year: int | None = None) -> dict:
     """一棟建物的構造、建物型態、年份、地下樓層，從棟內門牌（doors：county, town, base）的實價登錄與使照取。
     和查地址同一套優先序：實價登錄（棟內各筆成交取眾數；型態先排除「店面」「套房」這類單位類別與無資訊的「其他」）> 使用執照（排除附屬小使照，樓層吻合本棟的優先，再取最新一張）。
     之號門牌本身沒有實價／使照時退回主號（與查地址一致）。沒有的欄位不回傳。
-    floors：本棟地上樓層；有總樓層吻合的成交時只用那些取眾數，避免建物圖混進隔壁矮公寓的門牌、被其成交筆數蓋掉。"""
+    floors：本棟地上樓層；有總樓層吻合的成交時只用那些取眾數，避免建物圖混進隔壁矮公寓的門牌、被其成交筆數蓋掉。
+    min_year：本棟已知的建照／竣工年份；若棟內沒有與 floors 吻合的成交，且成交屬於更早的舊屋（比使照或 min_year 早逾 5 年且樓層不符），不拿改建前舊實價蓋掉新大樓。"""
     rows = _door_rows(doors)
     if not rows:
         return {}
@@ -798,9 +824,11 @@ def building_attrs(con: duckdb.DuckDBPyConnection, doors, floors: int | None = N
         "FROM d WHERE regexp_matches(base, '之\\d+號$'))"
     )
     out: dict = {}
+    t_floors = t_year = None
+    has_fit = False
     try:
         t = con.execute(f"""{keys},
-            m AS (SELECT k.county, k.town, k.orig, k.pri, t.structure, t.btype, t.built_year,
+            m AS (SELECT k.county, k.town, k.orig, k.pri, t.structure, t.btype, t.built_year, t.total_floors,
                          coalesce(t.total_floors = ?::INTEGER, false) AS fit
                   FROM k JOIN trades t ON t.county = k.county AND t.base = k.base
                    AND (k.town = '' OR t.town IS NULL OR t.town = k.town)),
@@ -808,29 +836,52 @@ def building_attrs(con: duckdb.DuckDBPyConnection, doors, floors: int | None = N
             sel AS (SELECT * FROM best WHERE fit OR NOT EXISTS (SELECT 1 FROM best WHERE fit))
             SELECT mode(structure),
                    {btype_mode_sql("btype")},
-                   mode(built_year)
+                   mode(built_year),
+                   mode(total_floors),
+                   coalesce(bool_or(fit), false)
             FROM sel""", [*args, floors]).fetchone()
     except duckdb.CatalogException:
         t = None
     if t:
-        for key, v in zip(("structure", "btype", "year"), t):
+        for key, v in zip(("structure", "btype", "year"), t[:3]):
             if _clean_val(v) is not None:
                 out[key] = _clean_val(v)
+        t_year = out.get("year")
+        t_floors = _clean_val(t[3])
+        has_fit = bool(t[4])
         if "btype" in out:
             out["btype_source"] = "實價登錄"
         if "year" in out:
             out["year_kind"] = "建築完成年"
+    p_sql = (f"""{keys}
+        SELECT p.structure, p.year, p.floors_below, p.floors_above, {{pno}} FROM k
+        JOIN permits p ON p.county = k.county AND p.town = k.town AND p.base = k.base
+        WHERE NOT p.small
+        ORDER BY k.pri, coalesce(p.floors_above = ?::INTEGER, false) DESC, p.year DESC NULLS LAST LIMIT 1""")
     try:
-        p = con.execute(f"""{keys}
-            SELECT p.structure, p.year, p.floors_below FROM k
-            JOIN permits p ON p.county = k.county AND p.town = k.town AND p.base = k.base
-            WHERE NOT p.small
-            ORDER BY k.pri, coalesce(p.floors_above = ?::INTEGER, false) DESC, p.year DESC NULLS LAST LIMIT 1""",
-            [*args, floors]).fetchone()
+        p = con.execute(p_sql.format(pno="p.permit_no"), [*args, floors]).fetchone()
+    except duckdb.BinderException:
+        p = con.execute(p_sql.format(pno="NULL"), [*args, floors]).fetchone()
     except duckdb.CatalogException:
         p = None
+    stale_trade = False
+    if p and not has_fit:
+        p_year, p_floors, p_no = _clean_val(p[1]), _clean_val(p[3]), _clean_val(p[4])
+        if _rebuilt(p_floors, p_year, p_no, t_floors, t_year) or (
+            floors is not None and p_floors is not None and int(p_floors) == int(floors)
+            and p_year is not None and t_year is not None and int(p_year) > int(t_year) + 5
+            and "變使" not in str(p_no or "")
+        ):
+            stale_trade = True
+    if not stale_trade and not has_fit and floors is not None and min_year is not None:
+        if (t_year is not None and int(min_year) > int(t_year) + 5
+                and t_floors is not None and abs(int(t_floors) - int(floors)) >= 2):
+            stale_trade = True
+    if stale_trade:
+        for k in ("structure", "btype", "btype_source", "year", "year_kind"):
+            out.pop(k, None)
     if p:
-        structure, year, below = (_clean_val(x) for x in p)
+        structure, year, below = (_clean_val(x) for x in p[:3])
         if structure is not None:
             out.setdefault("structure", structure)
         if year is not None and "year" not in out:

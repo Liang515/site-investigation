@@ -4,6 +4,7 @@
 - alias：人工別名 curated/building_names.csv（名稱,地址,建物）——資料裡找不到的知名建案（例：台北之星＝Diamond Towers）
 - presale：實價登錄預售屋的建案名稱（季檔，101 年起），代表門牌＝該建案最常出現的門牌
 - osm：OpenStreetMap 有名稱的建物，代表門牌＝棟內實價紀錄最多的門牌（沒有門牌的建物不收）
+- hotel：OpenStreetMap 旅館點位與無門牌落點飯店（osm_hotels），僅供名稱搜尋，不覆蓋原大樓名稱
 key 是 landmarks.key()（去空白、全形轉半形、台→臺、英文小寫），查詢時用同一套正規化比對。
 
 別名表的「建物」欄（選填）直接指定地圖上的一棟建物（osm:… 或 tc:…／tp:…），寫進 bldg_name_uid(uid, name)：
@@ -32,7 +33,7 @@ from sitefloor.address import parse
 ROOT = Path(__file__).resolve().parent.parent
 CURATED = ROOT / "curated" / "building_names.csv"
 PLVR_DIR = ROOT / "data" / "raw" / "plvr"
-SOURCE_LABEL = {"alias": "建案別名", "presale": "預售建案", "osm": "建物名稱"}
+SOURCE_LABEL = {"alias": "建案別名", "presale": "預售建案", "osm": "建物名稱", "hotel": "旅館／飯店"}
 SUGGEST_MAX = 6
 ODD_BASE = re.compile(r"地號$|[、，,與]")  # 地號、多個地段號、描述文字（「…與…轉角」）都不是門牌
 MULTI_NO = re.compile(r"(\d+)(?:[、，,及]\d+)+號")
@@ -110,6 +111,44 @@ def _uid_aliases() -> pd.DataFrame:
     return df.drop_duplicates("uid")
 
 
+def _hotels(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
+    """OSM 旅館（osm_hotels）→ (name, county, town, base, n)：優先取所在建物的代表門牌，沒有就解析 OSM 地址標籤。"""
+    import pandas as pd
+
+    cols = ["name", "county", "town", "base", "n"]
+    has = con.execute("SELECT count(*) FROM information_schema.tables WHERE table_name = 'osm_hotels'").fetchall()[0][0]
+    if not has:
+        return pd.DataFrame(columns=cols)
+    cur = con.cursor()
+    try:
+        rows_db = cur.execute("""
+            WITH best_door AS (
+                SELECT o.osm_uid, o.county, o.town, o.base, coalesce(t.n, 0) AS n
+                FROM door_osm o LEFT JOIN door_trade t USING (county, town, base)
+                QUALIFY row_number() OVER (PARTITION BY o.osm_uid ORDER BY coalesce(t.n, 0) DESC, o.base) = 1
+            )
+            SELECT h.name, d.county, d.town, d.base, d.n, h.raw_addr
+            FROM osm_hotels h LEFT JOIN best_door d USING (osm_uid)""").fetchall()
+    finally:
+        cur.close()
+    out = []
+    for name, county, town, base, n, raw_addr in rows_db:
+        nm = (name or "").strip()
+        if not nm:
+            continue
+        if county and town and base:
+            out.append((nm, county, town, base, int(n or 0)))
+            continue
+        if raw_addr:
+            raw = MULTI_NO.sub(r"\1號", str(raw_addr))
+            a = parse(raw)
+            if a.county and a.town and a.base.endswith("號") and not ODD_BASE.search(a.base):
+                out.append((nm, a.county, a.town, a.base, 0))
+    if not out:
+        return pd.DataFrame(columns=cols)
+    return pd.DataFrame(out, columns=cols).drop_duplicates(["name", "county", "town", "base"])
+
+
 BUILD_SQL = """
 CREATE OR REPLACE TABLE bldg_names AS
 WITH osm AS (
@@ -124,23 +163,26 @@ pre AS (
     QUALIFY row_number() OVER (PARTITION BY name, county ORDER BY n DESC, base) = 1
 ),
 alias AS (SELECT name, county, town, base, 0 AS n FROM aliases),
+hotel AS (SELECT name, county, town, base, n FROM hotels),
 allsrc AS (
     SELECT *, 'alias' AS source FROM alias
     UNION ALL SELECT *, 'presale' FROM pre
     UNION ALL SELECT *, 'osm' FROM osm
+    UNION ALL SELECT *, 'hotel' FROM hotel
 )
 SELECT name_key(name) AS key, name, county, town, base, source, n FROM allsrc
 QUALIFY row_number() OVER (PARTITION BY name_key(name), county, town, base
-                           ORDER BY source = 'alias' DESC, source = 'presale' DESC) = 1
+                           ORDER BY source = 'alias' DESC, source = 'presale' DESC, source = 'osm' DESC) = 1
 """
 
 
 def build(con: duckdb.DuckDBPyConnection) -> int:
-    presale, aliases, uid_aliases = _presale(), _aliases(), _uid_aliases()
+    presale, aliases, uid_aliases, hotels = _presale(), _aliases(), _uid_aliases(), _hotels(con)
     cur = con.cursor()  # 獨立的游標：呼叫端連線上有沒讀完的結果時，DuckDB 2.0 會拒絕 register
     cur.register("presale", presale)
     cur.register("aliases", aliases)
     cur.register("uid_aliases", uid_aliases)
+    cur.register("hotels", hotels)
     cur.create_function("name_key", landmarks.key, ["VARCHAR"], "VARCHAR", side_effects=False)
     try:
         cur.execute(BUILD_SQL)

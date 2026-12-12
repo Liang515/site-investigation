@@ -95,3 +95,28 @@ def test_search_dedups_same_name_same_town():
     con.register("r", pd.DataFrame(rows, columns=["key", "name", "county", "town", "base", "source", "n"]))
     con.execute("CREATE TABLE bldg_names AS SELECT * FROM r")
     assert len(names.search(con, "摩天31")) == 1
+
+
+def test_build_includes_osm_hotels(monkeypatch):
+    """osm_hotels：棟內有門牌用棟內代表門牌，無門牌落點則解析 OSM 地址標籤；同名同址時 osm 優先於 hotel。"""
+    con = duckdb.connect()
+    con.execute("CREATE TABLE osm_buildings (uid VARCHAR, name VARCHAR)")
+    con.execute("CREATE TABLE door_osm (osm_uid VARCHAR, county VARCHAR, town VARCHAR, base VARCHAR)")
+    con.execute("CREATE TABLE door_trade (county VARCHAR, town VARCHAR, base VARCHAR, n INT)")
+    con.execute("CREATE TABLE osm_hotels (osm_uid VARCHAR, name VARCHAR, raw_addr VARCHAR)")
+    con.execute("INSERT INTO osm_buildings VALUES ('osm:1', '某轉運站'), ('osm:2', '某獨棟飯店')")
+    con.execute("INSERT INTO door_osm VALUES ('osm:1', '臺北市', '信義區', '某路10號'), ('osm:2', '臺北市', '中山區', '某路20號')")
+    con.execute("""INSERT INTO osm_hotels VALUES
+        ('osm:1', '某共構飯店', ''),
+        ('osm:2', '某獨棟飯店', ''),
+        ('osm:3', '無門牌點位飯店', '臺北市中正區某路12號')""")
+    empty = pd.DataFrame(columns=["name", "county", "town", "base"])
+    monkeypatch.setattr(names, "_presale", lambda: empty)
+    monkeypatch.setattr(names, "_aliases", lambda: empty)
+    monkeypatch.setattr(names, "_uid_aliases", lambda: pd.DataFrame(columns=["uid", "name"]))
+    assert names.build(con) == 4
+    assert names.resolve(con, "某共構飯店") == ("某共構飯店", "臺北市信義區某路10號")
+    assert names.resolve(con, "無門牌點位飯店") == ("無門牌點位飯店", "臺北市中正區某路12號")
+    # 某共構飯店標成 hotel，某獨棟飯店保留 osm
+    srcs = dict(con.execute("SELECT name, source FROM bldg_names").fetchall())
+    assert srcs["某共構飯店"] == "hotel" and srcs["某獨棟飯店"] == "osm"

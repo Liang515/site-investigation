@@ -252,3 +252,50 @@ def test_lookup_not_found_no_crash():
     got = lookup(con, "臺北市中正區不存在路999號", covered={"臺北市"})
     assert got["confidence"] == "無" and got["note"] == "查無此門牌"
     assert got["btype"] is None and got["btype_source"] is None
+
+
+def test_resolve_rebuilt_permit_supersedes_old_trades():
+    """原址改建：非變更使照竣工年明顯晚於舊實價且樓層增加時，採新使照（樓層／構造／年份），不套舊屋型態。"""
+    from sitefloor.lookup import _resolve
+
+    base = {"county_q": "臺北市", "town_q": "某區", "base": "某路100號", "lvl": 2, "n_town": 1,
+            "county": "臺北市", "town": "某區", "mrank": 0,
+            "tlvl": 2, "t_floors": 6, "t_nfloors": 1, "t_year": 1973, "t_structure": "RC 鋼筋混凝土",
+            "t_btype": "華廈(10層含以下有電梯)", "t_source": "實價登錄"}
+    got = _resolve(_Row(**base, p_floors=31, p_below=7, p_year=2026, p_structure="SRC 鋼骨鋼筋混凝土",
+                        p_no="115使字第0001號", p_source="臺北市使用執照", p_exact=True), {"臺北市"})
+    assert (got["floors_above"], got["floors_below"], got["year"], got["year_kind"]) == (31, 7, 2026, "竣工年（使照）")
+    assert got["structure"] == "SRC 鋼骨鋼筋混凝土" and got["btype"] is None and got["confidence"] == "高"
+    assert "改建前舊建物" in got["note"]
+    # 變更使用執照（變使字）不算改建，仍採實價
+    alt = _resolve(_Row(**base, p_floors=16, p_year=2014, p_no="(103)府工變使字第0001號",
+                        p_source="新竹市使用執照", p_exact=True), {"臺北市"})
+    assert (alt["floors_above"], alt["year"]) == (6, 1973)
+    # 高樓只差 1 層不算改建
+    one = _resolve(_Row(**{**base, "t_floors": 14, "t_year": 2008},
+                        p_floors=15, p_year=2023, p_no="113使字第0001號",
+                        p_source="臺北市使用執照", p_exact=True), {"臺北市"})
+    assert one["floors_above"] == 14
+
+
+def test_building_attrs_ignores_stale_trades_on_rebuilt():
+    """建物卡片屬性：棟內只有拆除前舊屋實價時，不蓋掉較新的使照或建照套繪圖屬性。"""
+    import duckdb
+
+    from sitefloor.db import SCHEMA
+    from sitefloor.lookup import building_attrs
+
+    con = duckdb.connect()
+    con.execute(SCHEMA)
+    con.execute("""INSERT INTO trades (county, town, base, total_floors, structure, btype, built_year, kind, source)
+                   VALUES ('臺北市', '某區', '某路100號', 6, 'RC 鋼筋混凝土', '華廈(10層含以下有電梯)', 1973, '買賣', '實價登錄')""")
+    con.execute("""CREATE TABLE permits (county VARCHAR, town VARCHAR, base VARCHAR, floors_above SMALLINT,
+                   floors_below SMALLINT, structure VARCHAR, year SMALLINT, permit_no VARCHAR, small BOOLEAN)""")
+    con.execute("""INSERT INTO permits VALUES
+                   ('臺北市', '某區', '某路100號', 31, 7, 'SRC 鋼骨鋼筋混凝土', 2026, '115使字第0001號', false)""")
+    doors = [("臺北市", "某區", "某路100號", 121.5)]
+    got = building_attrs(con, doors, floors=31)
+    assert got == {"structure": "SRC 鋼骨鋼筋混凝土", "year": 2026, "year_kind": "竣工年（使照）", "floors_below": 7}
+    # 還沒發使照、只有建照套繪圖（min_year=2019）：也不被 1973 年 6 層舊實價覆蓋
+    con.execute("DELETE FROM permits")
+    assert building_attrs(con, doors, floors=31, min_year=2019) == {}

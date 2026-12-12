@@ -35,8 +35,28 @@ CURATED_GEOJSON = Path("curated/buildings.geojson")
 
 
 def _tag(s: str, k: str) -> str:
-    m = re.search(r'"' + re.escape(k) + r'"=>"([^"]*)"', s or "")
+    if not isinstance(s, str) or not s:
+        return ""
+    m = re.search(r'"' + re.escape(k) + r'"=>"([^"]*)"', s)
     return m[1] if m else ""
+
+
+def _osm_addr(tags: str) -> str:
+    """從 OSM other_tags 拼出地址字串（供旅館等無門牌落點建物查代表門牌）。"""
+    if not isinstance(tags, str) or not tags:
+        return ""
+    full = _tag(tags, "addr:full").strip()
+    city, dist = _tag(tags, "addr:city").strip(), _tag(tags, "addr:district").strip()
+    street, no = _tag(tags, "addr:street").strip(), _tag(tags, "addr:housenumber").strip()
+    if no and no[-1].isdigit():
+        no += "號"
+    if full and re.search(r"[市縣].*?[區鄉鎮市]", full) and "號" in full:
+        return full
+    if city and dist and street and no:
+        return f"{city}{dist}{street}{no}"
+    if full and "號" in full:
+        return full
+    return f"{city}{dist}{street}{no}" if (street and no) else ""
 
 
 def _num(s: pd.Series) -> pd.Series:
@@ -116,6 +136,82 @@ def read_parts(b: gpd.GeoDataFrame) -> pd.DataFrame:
 
 # 不接收棟內門牌實價樓層的建物類型：雨遮、停車棚等（外框可能蓋到旁邊大樓的門牌）
 NO_TRADE_FLOORS = ("roof", "carport", "parking", "stadium", "construction", "ruins", "bridge")
+# 無名稱建物內若僅有一處 OSM 旅館點位，僅對這些類型補上旅館名稱（避免把住宅大樓／醫院標成小旅社）
+HOTEL_NAME_BLDG = ("hotel", "commercial", "office", "retail", "yes")
+RESIDENTIAL_BTYPE_PAT = "住宅|華廈|公寓|套房|透天"
+
+
+def read_hotel_points() -> gpd.GeoDataFrame:
+    """OSM 旅館點位（tourism=hotel 且有名稱），供搜尋與無名建物補名用。"""
+    df = pyogrio.read_dataframe(
+        PBF,
+        layer="points",
+        columns=["osm_id", "name", "other_tags"],
+        where="other_tags LIKE '%\"tourism\"=>\"hotel\"%' AND name IS NOT NULL",
+    )
+    df = df[df.name.astype(str).str.strip() != ""].copy()
+    df["name"] = df.name.astype(str).str.strip()
+    df["raw_addr"] = df.other_tags.fillna("").map(_osm_addr)
+    return df[["name", "raw_addr", "geometry"]].set_crs(4326, allow_override=True)
+
+
+def read_hotel_polygons() -> pd.DataFrame:
+    """OSM 旅館多邊形（tourism=hotel 或 building=hotel 且有名稱、有地址標籤），
+    補上沒有門牌落入外框的飯店與園區型渡假飯店，僅供名稱搜尋，不改變 3D 建物外框。"""
+    df = pyogrio.read_dataframe(
+        PBF,
+        layer="multipolygons",
+        columns=["osm_id", "osm_way_id", "name", "other_tags"],
+        where="(tourism = 'hotel' OR building = 'hotel') AND name IS NOT NULL",
+        read_geometry=False,
+    )
+    df = df[df.name.astype(str).str.strip() != ""].copy()
+    df["osm_uid"] = "osm:" + df.osm_way_id.fillna("r" + df.osm_id.astype(str)).astype(str)
+    df["name"] = df.name.astype(str).str.strip()
+    df["raw_addr"] = df.other_tags.fillna("").map(_osm_addr)
+    df = df[df.raw_addr != ""]
+    return df[["osm_uid", "name", "raw_addr"]].drop_duplicates()
+
+
+def assign_hotel_points(hotels: gpd.GeoDataFrame, b: gpd.GeoDataFrame) -> pd.DataFrame:
+    """將 OSM 旅館點位對應到所在的最內層 OSM 建物（沒落入外框的保留 osm_uid=None）。"""
+    cols = ["osm_uid", "name", "raw_addr"]
+    if hotels.empty:
+        return pd.DataFrame(columns=cols)
+    h = hotels.reset_index(drop=True)
+    if b.empty:
+        return pd.DataFrame({"osm_uid": None, "name": h.name, "raw_addr": h.raw_addr})
+    j = gpd.sjoin(h[["geometry"]], b[["uid", "geometry"]], predicate="within")
+    if not j.empty:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            j["area"] = b.geometry.area.loc[j.index_right].to_numpy()
+        j = j.sort_values("area", kind="stable")
+        j = j[~j.index.duplicated()]
+        uid_map = j["uid"]
+    else:
+        uid_map = pd.Series(dtype=object)
+    return pd.DataFrame({"osm_uid": h.index.map(uid_map), "name": h.name, "raw_addr": h.raw_addr})
+
+
+def backfill_hotel_names(b: gpd.GeoDataFrame, hotel_pts: pd.DataFrame,
+                         res_uids: set[str] | None = None) -> int:
+    """無名稱的 OSM 建物若棟內剛好只有一家旅館點位、且非住宅型建物，補上該旅館名稱。"""
+    if b.empty or hotel_pts.empty:
+        return 0
+    in_b = hotel_pts.dropna(subset=["osm_uid"])
+    if in_b.empty:
+        return 0
+    counts = in_b.groupby("osm_uid")["name"].nunique()
+    single = counts[counts == 1].index
+    hmap = in_b[in_b.osm_uid.isin(single)].drop_duplicates("osm_uid").set_index("osm_uid")["name"]
+    res = res_uids or set()
+    unnamed = b.name.isna() | (b.name.astype(str).str.strip() == "")
+    ok_type = b.building.isin(HOTEL_NAME_BLDG) & ~((b.building == "yes") & b.uid.isin(res))
+    cand = b.uid.map(hmap)
+    mask = unnamed & ok_type & cand.notna()
+    b.loc[mask, "name"] = cand[mask]
+    return int(mask.sum())
 
 
 # OSM 同棟推估（scripts/validate_phase1.py 留一驗證時用拿掉樣本的 door_trade 重算）
@@ -294,6 +390,38 @@ def main():
         else pd.DataFrame(columns=["uid", "permit_floors"])
     b = b.merge(pf, on="uid", how="left")
     b.loc[b.building.isin(NO_TRADE_FLOORS), "permit_floors"] = None
+    # 原址拆除重建：非變更使照竣工年明顯晚於實價建築完成年且樓層增加時，不採舊屋實價樓層，改用新使照樓層
+    if has_permits:
+        rebuilt_uids = {u for (u,) in con.execute("""
+            WITH ob_p AS (
+                SELECT o.osm_uid AS uid, max(p.year) AS pyr
+                FROM door_osm o JOIN permits p USING (county, town, base)
+                WHERE NOT p.small AND p.floors_above BETWEEN 1 AND 110
+                  AND coalesce(p.permit_no, '') NOT LIKE '%變使%' AND p.year IS NOT NULL
+                GROUP BY 1
+            ),
+            ob_t AS (
+                SELECT o.osm_uid AS uid, mode(tr.built_year) AS tyr
+                FROM door_osm o JOIN trades tr USING (county, town, base)
+                WHERE tr.built_year IS NOT NULL GROUP BY 1
+            )
+            SELECT p.uid FROM ob_p p JOIN ob_t t USING (uid) WHERE p.pyr > t.tyr + 5""").fetchall()}
+        if rebuilt_uids:
+            rmask = (b.uid.isin(rebuilt_uids) & b.trade_floors.notna() & b.permit_floors.notna()
+                     & (b.permit_floors >= b.trade_floors + 2))
+            if rmask.any():
+                b.loc[rmask, "trade_floors"] = None
+                print(f"  重建建物改採新使照樓層（略過舊屋實價）：{int(rmask.sum()):,} 棟")
+    # 旅館點位與多邊形：補上無名非住宅建物的單一旅館名稱，並寫入 osm_hotels 供 names.build() 納入搜尋
+    h_pts = assign_hotel_points(read_hotel_points(), b)
+    res_uids = {u for (u,) in con.execute(f"""
+        SELECT DISTINCT o.osm_uid FROM door_osm o JOIN door_trade t USING (county, town, base)
+        WHERE regexp_matches(coalesce(t.btype, ''), '{RESIDENTIAL_BTYPE_PAT}')""").fetchall()}
+    n_hfill = backfill_hotel_names(b, h_pts, res_uids)
+    h_df = pd.concat([h_pts, read_hotel_polygons()], ignore_index=True).drop_duplicates(["osm_uid", "name", "raw_addr"])
+    con.execute("CREATE OR REPLACE TABLE osm_hotels AS SELECT osm_uid::VARCHAR AS osm_uid, "
+                "name::VARCHAR AS name, raw_addr::VARCHAR AS raw_addr FROM h_df")
+    print(f"  osm_hotels {len(h_df):,}（無名建物補上旅館名稱 +{n_hfill:,} 棟）")
     # 人工校正（curated.py）：指定 OSM 建物的樓層
     has_corr = con.execute("SELECT count(*) FROM information_schema.tables WHERE table_name = 'corrections'").fetchall()[0][0]
     cur = (con.execute("SELECT osm_uid AS uid, any_value(floors_above) AS curated_floors, any_value(height_m) AS curated_height "

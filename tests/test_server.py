@@ -693,3 +693,29 @@ def test_city_building_n_units_counts_distinct_bases_not_floor_rows(monkeypatch)
     finally:
         server._has_table.cache_clear()
         server._has_column.cache_clear()
+
+
+def test_hotel_search_names_do_not_hijack_hover_or_project_name(monkeypatch):
+    """bldg_names 裡 source='hotel' 僅供名稱搜尋，不套用到地圖 Hover 與 _project_name。"""
+    con = duckdb.connect()
+    con.execute("CREATE TABLE bldg_names (key VARCHAR, name VARCHAR, county VARCHAR, town VARCHAR, base VARCHAR, source VARCHAR, n INT)")
+    con.execute("CREATE TABLE addresses (county VARCHAR, town VARCHAR, base VARCHAR, lon DOUBLE, lat DOUBLE, bldg_uid VARCHAR)")
+    con.execute("CREATE TABLE door_osm (osm_uid VARCHAR, county VARCHAR, town VARCHAR, base VARCHAR)")
+    con.execute("""INSERT INTO bldg_names VALUES
+        ('某共構飯店', '某共構飯店', '臺北市', '信義區', '某路10號', 'hotel', 5),
+        ('某商辦大樓', '某商辦大樓', '臺北市', '信義區', '某路10號', 'osm', 1),
+        ('某多旅社棟', '旅社甲', '臺北市', '萬華區', '某路20號', 'hotel', 3)""")
+    con.execute("""INSERT INTO addresses VALUES
+        ('臺北市', '信義區', '某路10號', 121.56, 25.04, 'tp:1'),
+        ('臺北市', '萬華區', '某路20號', 121.50, 25.04, 'tp:2')""")
+    con.execute("INSERT INTO door_osm VALUES ('osm:1', '臺北市', '信義區', '某路10號'), ('osm:2', '臺北市', '萬華區', '某路20號')")
+    monkeypatch.setattr(server, "_cur", con.cursor)
+    server._has_table.cache_clear()
+    try:
+        assert server._project_name(con, "臺北市", "信義區", ["某路10號"]) == "某商辦大樓"
+        assert server._project_name(con, "臺北市", "萬華區", ["某路20號"]) is None
+        hover = server._hover_names(con, [121.4, 121.6, 25.0, 25.1], ["osm:1", "osm:2"])
+        assert hover.get("tp:1") == "某商辦大樓" and hover.get("osm:1") == "某商辦大樓"
+        assert "tp:2" not in hover and "osm:2" not in hover
+    finally:
+        server._has_table.cache_clear()

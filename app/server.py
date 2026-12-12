@@ -482,11 +482,11 @@ def api_dashboard(county: str = "", town: str = ""):
 
 
 def _project_name(cur, county: str | None, town: str | None, bases: list[str], *, alias_only: bool = False) -> str | None:
-    """從 bldg_names 補查建物／建案名稱（人工別名 > 實價預售建案 > OSM 名稱）。"""
+    """從 bldg_names 補查建物／建案名稱（人工別名 > 實價預售建案 > OSM 名稱；不含僅供搜尋的飯店點位）。"""
     clean = [b for b in bases if b]
     if not county or not clean or not _has_table("bldg_names"):
         return None
-    extra = " AND source = 'alias'" if alias_only else ""
+    extra = " AND source = 'alias'" if alias_only else " AND source <> 'hotel'"
     row = cur.execute(
         f"""SELECT name FROM bldg_names
            WHERE county = ? AND (? IS NULL OR town = ?) AND list_contains(?, base){extra}
@@ -664,20 +664,21 @@ _NAME_RANK = "(n.source = 'alias')::INT * 1000000000 + (n.source = 'presale')::I
 
 
 def _hover_names(cur, box: list[float], osm_uids: list[str]) -> dict[str, str]:
-    """地圖 Hover 用的建案名稱，排序和 _project_name 一樣（人工別名 > 實價預售建案 > OSM 名稱）。
+    """地圖 Hover 用的建案名稱，排序和 _project_name 一樣（人工別名 > 實價預售建案 > OSM 名稱；不含僅供搜尋的飯店點位）。
     市府建物圖：畫面範圍內的門牌 → 建物；沒標名稱的 OSM 建物：door_osm。各一次批次查詢。"""
     if not _has_table("bldg_names"):
         return {}
     out = dict(cur.execute(f"""
         SELECT a.bldg_uid, arg_max(n.name, {_NAME_RANK}) FROM addresses a
         JOIN bldg_names n USING (county, town, base)
-        WHERE a.bldg_uid IS NOT NULL AND a.lon BETWEEN ? AND ? AND a.lat BETWEEN ? AND ?
+        WHERE n.source <> 'hotel' AND a.bldg_uid IS NOT NULL
+          AND a.lon BETWEEN ? AND ? AND a.lat BETWEEN ? AND ?
         GROUP BY 1""", box).fetchall())
     if osm_uids and _has_table("door_osm"):
         out.update(cur.execute(f"""
             SELECT o.osm_uid, arg_max(n.name, {_NAME_RANK}) FROM door_osm o
             JOIN bldg_names n USING (county, town, base)
-            WHERE list_contains(?, o.osm_uid) GROUP BY 1""", [osm_uids]).fetchall())
+            WHERE n.source <> 'hotel' AND list_contains(?, o.osm_uid) GROUP BY 1""", [osm_uids]).fetchall())
     return out
 
 
@@ -938,7 +939,9 @@ def _with_risk(out: dict, *, uids: list[str] | None = None,
         doors, note = permit_doors, None
         used_permit_door = True
     if not note and not used_permit_door:  # 棟內門牌的構造、型態、年份、地下樓層（借用最近門牌時不套，那不是這棟的）
-        _merge_attrs(out, building_attrs(_cur(), doors, floors=out.get("floors_above")), keep_permit=keep_permit)
+        min_year = out.get("year") if out.get("year_kind") in ("建照年", "竣工年（使照）", "竣工年（人工校正）") else None
+        _merge_attrs(out, building_attrs(_cur(), doors, floors=out.get("floors_above"), min_year=min_year),
+                     keep_permit=keep_permit)
     risk_data = building_risk(_cur(), doors)
     if note:
         # 借用附近別棟門牌時，只取位置性的災害與消防防護，不把別棟的用途、分區、鄰棟距、工廠錯套到本棟

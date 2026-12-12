@@ -106,3 +106,52 @@ def test_round_wkb():
     got = round_wkb([shapely.to_wkb(sq), None], 6)
     assert got[1] is None
     assert shapely.from_wkb(got[0]).bounds == (121.5, 25.000001, 121.5001, 25.0001)
+
+
+def test_osm_addr():
+    from sitefloor.osm import _osm_addr
+
+    # addr:full 缺行政區時改用 city+district+street+housenumber
+    s1 = '"addr:city"=>"臺北市","addr:district"=>"某區","addr:full"=>"臺北市某路一段12號","addr:housenumber"=>"12","addr:street"=>"某路一段"'
+    assert _osm_addr(s1) == "臺北市某區某路一段12號"
+    # addr:full 已含縣市與行政區直接用
+    s2 = '"addr:full"=>"110臺北市某區某路206號"'
+    assert _osm_addr(s2) == "110臺北市某區某路206號"
+    assert _osm_addr(None) == ""
+
+
+def test_hotel_points_assign_and_backfill():
+    from shapely.geometry import Point
+
+    from sitefloor.osm import assign_hotel_points, backfill_hotel_names
+
+    b = gpd.GeoDataFrame(
+        {
+            "uid": ["osm:com", "osm:named", "osm:multi", "osm:apt", "osm:res_yes"],
+            "name": [None, "既有大樓", None, None, None],
+            "building": ["commercial", "commercial", "commercial", "apartments", "yes"],
+        },
+        geometry=[
+            box(0, 0, 2, 2), box(3, 0, 5, 2), box(6, 0, 8, 2), box(9, 0, 11, 2), box(12, 0, 14, 2),
+        ],
+        crs=4326,
+    )
+    hotels = gpd.GeoDataFrame(
+        {
+            "name": ["某商辦飯店", "某共構飯店", "旅社甲", "旅社乙", "住宅內旅店", "純住商旅", "外頭旅店"],
+            "raw_addr": ["", "", "", "", "", "", "臺北市某區某路9號"],
+        },
+        geometry=[Point(1, 1), Point(4, 1), Point(7, 1), Point(7.2, 1), Point(10, 1), Point(13, 1), Point(20, 20)],
+        crs=4326,
+    )
+    pts = assign_hotel_points(hotels, b)
+    assert pts.loc[pts.name == "某商辦飯店", "osm_uid"].iloc[0] == "osm:com"
+    assert pd.isna(pts.loc[pts.name == "外頭旅店", "osm_uid"].iloc[0])
+    n = backfill_hotel_names(b, pts, res_uids={"osm:res_yes"})
+    assert n == 1
+    by_uid = dict(zip(b.uid, b.name))
+    assert by_uid["osm:com"] == "某商辦飯店"
+    assert by_uid["osm:named"] == "既有大樓"  # 不覆蓋既有大樓名
+    assert pd.isna(by_uid["osm:multi"])  # 一棟多家不補名
+    assert pd.isna(by_uid["osm:apt"])  # 住宅建物不補名
+    assert pd.isna(by_uid["osm:res_yes"])  # 實價為住宅的 yes 建物不補名
