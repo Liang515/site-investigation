@@ -67,14 +67,38 @@ def test_tower_crown_steps_in_to_spire():
     assert widths == sorted(widths, reverse=True)  # 越往上越窄
 
 
-def test_boat_outline_is_one_pointed_shape():
+def test_nanshan_plaza_tower_and_diamond_annex():
+    """臺北南山廣場：西側主塔 0–272 m 東西向「合掌」收分、東側 3 層鑽石造型入口棟約 19 m。"""
     import shapely
 
-    from sitefloor.models import boat_outline
-    g = shapely.MultiPolygon([shapely.box(121.0, 25.0, 121.0006, 25.0005), shapely.box(121.0006, 25.0001, 121.0013, 25.0004)])
-    b = boat_outline(g, 50)
-    assert b.geom_type == "Polygon" and b.is_valid  # 兩個方塊近似的外框 → 一個扁船形
-    assert b.bounds[0] == g.bounds[0] and abs(b.bounds[2] - g.bounds[2]) < 1e-9
+    from sitefloor.models import nanshan_plaza
+    # 西側約 60×61 m 主塔＋東側細頸與 55×34 m 鑽石入口棟
+    tower_box = shapely.box(121.5668, 25.0341, 121.5674, 25.03465)
+    neck_box = shapely.box(121.5674, 25.03428, 121.5676, 25.03448)
+    diamond_box = shapely.box(121.5676, 25.03422, 121.5681, 25.03453)
+    g = shapely.union_all([tower_box, neck_box, diamond_box])
+
+    segs = nanshan_plaza(g)
+    assert max(z1 for _, _, z1 in segs) == 272
+    assert all(shapely.Polygon(ring[0]).is_valid and z0 < z1 for ring, z0, z1 in segs)
+
+    annex = [s for s in segs if s[2] <= 20 and shapely.Polygon(s[0][0]).centroid.x > g.centroid.x]
+    tower = [s for s in segs if s not in annex]
+    assert annex and max(z1 for _, _, z1 in annex) == 19
+    assert tower[0][1] == 0 and tower[-1][2] == 272
+    for (_, _, top), (_, base, _) in pairwise(tower):
+        assert abs(top - base) < 1e-6  # 主塔一段接一段
+
+    ew_spans = [_span(ring[0])[0] for ring, _, _ in tower]
+    ns_spans = [_span(ring[0])[1] for ring, _, _ in tower]
+    assert ew_spans == sorted(ew_spans, reverse=True)  # 東西向逐段內收
+    assert ew_spans[-1] / ew_spans[0] < ns_spans[-1] / ns_spans[0]  # 東西收分比南北明顯
+    assert ew_spans[-1] > ew_spans[0] * 0.4  # 頂部維持立體冠頂，不收成細針
+    assert MODELS["osm:383731054"] is nanshan_plaza
+
+    # 單純方形外框（無東側入口棟）也能正常產出 0–272 m 塔樓
+    solo = nanshan_plaza(tower_box)
+    assert solo[0][1] == 0 and solo[-1][2] == 272
 
 
 def test_kaohsiung_85_has_twin_legs_and_spire():

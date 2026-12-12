@@ -214,23 +214,82 @@ def podium_tower(g, podium: float, inset: float, body_top: float, roof: float, c
     return segs
 
 
-def boat_outline(g, width: float, tip: float = 4, n: int = 24):
-    """依外框東西向範圍畫扁船形（中間最寬 width 公尺、兩端收尖到 tip 公尺）的平面，回傳經緯度面。"""
+def nanshan_plaza(g) -> list[tuple[list, float, float]]:
+    """臺北南山廣場（2017，三菱地所設計）：地上 48 層、高 272 m（維基百科）。
+    OSM 外框把西側 60×61 m 辦公塔樓與東側 3 層鑽石造型入口棟（藝文中心）畫成同一塊：
+    先在兩棟交界細頸處切開——東側入口棟畫成 19 m 高的鑽石切割量體；
+    西側主塔保留外框南北兩側的雙峰凹槽與多角形切面，東西立面自下而上逐段內收成「雙手合掌」收分輪廓至 272 m。
+    西側裙樓微風南山（7 層）是另一個 OSM 外框。"""
     import shapely
+    import shapely.affinity
 
     m, back = _meters(g)
     x0, y0, x1, y1 = m.bounds
-    cx, cy, half = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2
-    ts = [-1 + 2 * i / n for i in range(n + 1)]
-    hw = [max(width / 2 * (1 - t * t), tip / 2) for t in ts]
-    pts = [(cx + t * half, cy + w) for t, w in zip(ts, hw)] + [(cx + t * half, cy - w) for t, w in reversed(list(zip(ts, hw)))]
-    return back(shapely.Polygon(pts))
+    full_ns = y1 - y0
 
+    def ns_span(x: float) -> float:
+        cut = m.intersection(shapely.box(x, y0 - 1, x + 0.5, y1 + 1))
+        return 0.0 if cut.is_empty else cut.bounds[3] - cut.bounds[1]
 
-def nanshan_plaza(g) -> list[tuple[list, float, float]]:
-    """臺北南山廣場（2017）：地上 48 層、高 272 m（維基百科）。平面是東西向的扁船形（OSM 用兩個方塊近似），
-    長度取 OSM 外框東西範圍、中間寬 50 m；頂部分段收進。裙樓微風南山是另一個外框。"""
-    return tower_crown(boat_outline(g, 50), 238, 272, 6, 4)
+    # 塔樓在西側、鑽石入口棟在東側：從主塔最寬處往東找南北寬度驟降的細頸位置
+    tower, annex = m, shapely.Polygon()
+    if (x1 - x0) > 1.3 * full_ns:
+        xs = [x0 + i * 0.5 for i in range(int((x1 - x0) * 2))]
+        peak_x = max(xs[: max(1, len(xs) // 2)], key=ns_span)
+        tower_x = next((x for x in xs if x > peak_x and ns_span(x) < 0.78 * full_ns), None)
+        neck_x = next((x for x in xs if x > peak_x and ns_span(x) < 0.55 * full_ns), None)
+        if tower_x is not None and neck_x is not None:
+            tower = m.intersection(shapely.box(x0 - 1, y0 - 1, tower_x, y1 + 1))
+            east = m.intersection(shapely.box(neck_x, y0 - 1, x1 + 1, y1 + 1))
+            neck = m.intersection(shapely.box(neck_x, y0 - 1, neck_x + 0.5, y1 + 1))
+            if not neck.is_empty:
+                _, ny0, _, ny1 = neck.bounds
+                bridge = shapely.box(tower_x - 0.5, ny0, neck_x + 0.5, ny1)
+                annex = shapely.union(east, bridge)
+            else:
+                annex = east
+        else:
+            cut_x = x0 + (x1 - x0) * 0.47
+            tower = m.intersection(shapely.box(x0 - 1, y0 - 1, cut_x, y1 + 1))
+            annex = m.intersection(shapely.box(cut_x, y0 - 1, x1 + 1, y1 + 1))
+
+    segs: list[tuple[list, float, float]] = []
+
+    # 東側 3 層鑽石造型入口棟（藝文中心，約 19 m）：底層微內縮、中段外展、屋頂斜切收分
+    if not annex.is_empty and annex.area > 1:
+        base = annex.buffer(-2.2, join_style="mitre")
+        segs.append((_coords(back(annex if base.is_empty else base)), 0.0, 5.0))
+        segs.append((_coords(back(annex)), 5.0, 13.5))
+        for inset, z0, z1 in ((3.0, 13.5, 16.5), (6.5, 16.5, 19.0)):
+            top = annex.buffer(-inset, join_style="mitre")
+            if not top.is_empty and top.area > 1:
+                segs.append((_coords(back(top)), z0, z1))
+
+    # 主塔樓（0–272 m）：保留多角形與南北雙峰凹槽。
+    # 下中段（0–220 m）東西立面微傾內收呼應台北 101 底部斜率（60 m → 47 m），維持辦公標準層厚實量體；
+    # 上段（220–272 m，43–48F 與頂部透明帷幕冠頂）收分加快成「雙手合掌」輪廓（47 m → 30 m），
+    # 南北向則維持挺拔並於上段微收（61 m → 44 m）。
+    tx0, ty0, tx1, ty1 = tower.bounds
+    origin = ((tx0 + tx1) / 2, (ty0 + ty1) / 2)
+    z_breaks = [
+        0, 20, 40, 60, 80, 100, 120, 140, 160, 180, 200, 220,
+        232, 244, 254, 262, 268, 272,
+    ]
+    for z0, z1 in itertools.pairwise(z_breaks):
+        zc = (z0 + z1) / 2
+        if z0 == 0:
+            sx = sy = 1.0
+        elif zc <= 220:
+            u = zc / 220.0
+            sx = 1.0 - 0.14 * u - 0.08 * (u ** 2)
+            sy = 1.0 - 0.05 * u - 0.04 * (u ** 2)
+        else:
+            v = (zc - 220.0) / 52.0
+            sx = 0.78 - 0.28 * (v ** 1.25)
+            sy = 0.91 - 0.19 * (v ** 1.25)
+        sliced = shapely.affinity.scale(tower, xfact=sx, yfact=sy, origin=origin)
+        segs.append((_coords(back(sliced)), float(z0), float(z1)))
+    return segs
 
 
 def cathay_landmark(g) -> list[tuple[list, float, float]]:
