@@ -1489,6 +1489,7 @@ function riskChipsHtml(r, leadHtml = "") {
     chips.push(`<a class="chip chip-warn" href="#risk-detail">中危害工廠</a>`);
   }
   if (r.shed_flag) chips.push(`<a class="chip chip-warn" href="#risk-detail">疑似鐵皮廠房</a>`);
+  if (r.biz_fire) chips.push(`<a class="chip chip-warn" href="#risk-detail">用火／高風險營業：${esc(r.biz_fire)}</a>`);
   if (!naturalHit) {
     const checked = [r.flood500, r.flood650, r.liquefaction, r.fault, r.landslide, r.debris].some(x => x === NOT_IN_ZONE);
     if (checked) chips.push(`<a class="chip chip-ok" href="#risk-detail">✓ 無已知災害潛勢</a>`);
@@ -1974,7 +1975,8 @@ function riskHtml(r) {
     <dl>
       <dt>自動撒水<small>法定應設</small></dt><dd>${code(r.code_sprinkler)}</dd>
       <dt>緊急電源<small>法定應設</small></dt><dd>${code(r.code_power)}</dd></dl>
-    <h4>${ico("factory")}工廠與構造</h4><dl>
+    <h4>${ico("factory")}用途與構造</h4><dl>
+      <dt>營業登記<small>現場營業類</small></dt><dd>${r.biz_ind ? `${r.biz_fire ? `<span class="rz">${esc(r.biz_fire)}</span>；` : ""}${esc(r.biz_ind)}` : `<span class="rx">—（門牌沒有現場營業類的營業登記）</span>`}</dd>
       <dt>登記工廠</dt><dd>${r.factory_n ? `${esc(r.factory_n)} 家${r.factory_ind ? `（${esc(r.factory_ind)}）` : ""}` : `<span class="rx">—（門牌沒有生產中的登記工廠）</span>`}</dd>
       ${r.factory_hazard ? `<dt>製程危害</dt><dd>${r.factory_hazard === "低" ? `<span class="rn">低</span>` : `<span class="rz">${esc(r.factory_hazard)}</span>`}${r.factory_flags ? `（${esc(r.factory_flags)}）` : ""}<span class="rx">（依產業類別的參考分級）</span></dd>` : ""}
       ${r.shed_flag ? `<dt>鐵皮庫板</dt><dd><span class="rz">${esc(r.shed_flag)}</span></dd>` : ""}</dl>
@@ -1982,7 +1984,7 @@ function riskHtml(r) {
       <dt>最近鄰棟</dt><dd>${neighbor(r)}</dd>
       <dt>10m 內鄰棟</dt><dd>${r.neighbors_10m != null ? `${esc(r.neighbors_10m)} 棟` : `<span class="rx">—</span>`}</dd></dl>
     <details class="risk-notes fold-card"><summary>資料說明與限制</summary>
-    <div class="note">消防分隊、消防栓、鄰棟為直線距離，不是道路距離。法定消防設備只依地上樓層推定（各類場所消防安全設備設置標準第 17 條、建築技術規則），不代表實際有裝或堪用；老建物適用興建當時的法規，10 層以下要看用途與面積，請以消防安全設備檢修申報或現勘為準。設自動撒水即須有加壓送水裝置（消防幫浦等）。登記工廠為經濟部登記工廠名錄中生產中的工廠；製程危害依產業類別歸成高／中／低，是參考分級，不是保險費率或法規分類，實際要看製程、原料與存量。鐵皮庫板依構造、樓層與工廠／倉庫用途判斷，公開資料看不出是否使用可燃夾芯板。鄰棟依 OpenStreetMap 建物外框計算，鄉村地區外框常有缺漏，距離可能偏大；OSM 有時把同一棟大樓畫成幾塊相連的外框，會被當成「貼鄰」（臺北市已用 5 層以上的建照套繪圖合併，其他縣市抽樣約一成多是這種情況）。淹水為 24 小時累積雨量 500／650mm 情境的模擬淹水深度；活動斷層、山崩地滑為地質敏感區；土石流為潛勢溪流影響範圍。潛勢圖僅供防災參考，不代表實際會發生，也不適用於土地使用管制（水利署、地調所、農業部資料，<a href="/about">來源</a>）。土壤液化為地調所全國圖資（澎湖、金門、連江沒有）。</div>
+    <div class="note">消防分隊、消防栓、鄰棟為直線距離，不是道路距離。法定消防設備只依地上樓層推定（各類場所消防安全設備設置標準第 17 條、建築技術規則），不代表實際有裝或堪用；老建物適用興建當時的法規，10 層以下要看用途與面積，請以消防安全設備檢修申報或現勘為準。設自動撒水即須有加壓送水裝置（消防幫浦等）。營業登記為財政部營業（稅籍）登記中營業中的商家，只列餐飲、住宿、加油站／瓦斯、KTV／遊藝場、零售、維修、倉儲、小型加工等現場營業類行業（投資、顧問、營造、網拍、攤販不列），每月更新；登記地址不一定是營業現場，停業未註銷的商號也可能還在，醫院、學校、多數長照機構不在這份資料裡。「用火／高風險」依用火、燃料、人員密集或住民行動不便歸類，是參考分級。登記工廠為經濟部登記工廠名錄中生產中的工廠；製程危害依產業類別歸成高／中／低，是參考分級，不是保險費率或法規分類，實際要看製程、原料與存量。鐵皮庫板依構造、樓層與工廠／倉庫用途判斷，公開資料看不出是否使用可燃夾芯板。鄰棟依 OpenStreetMap 建物外框計算，鄉村地區外框常有缺漏，距離可能偏大；OSM 有時把同一棟大樓畫成幾塊相連的外框，會被當成「貼鄰」（臺北市已用 5 層以上的建照套繪圖合併，其他縣市抽樣約一成多是這種情況）。淹水為 24 小時累積雨量 500／650mm 情境的模擬淹水深度；活動斷層、山崩地滑為地質敏感區；土石流為潛勢溪流影響範圍。潛勢圖僅供防災參考，不代表實際會發生，也不適用於土地使用管制（水利署、地調所、農業部資料，<a href="/about">來源</a>）。土壤液化為地調所全國圖資（澎湖、金門、連江沒有）。</div>
     </details>
   </div>`;
 }

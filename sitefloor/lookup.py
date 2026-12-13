@@ -15,7 +15,7 @@ import duckdb
 if TYPE_CHECKING:
     import pandas as pd
 
-from sitefloor import firecode, landmarks, names, stats
+from sitefloor import business, firecode, landmarks, names, stats
 from sitefloor.address import parse
 from sitefloor.derive import BTYPE_UNIT_SKIP, DOOR_RE, NEAR_GRID, btype_mode_sql
 from sitefloor.models import MODEL_FLOORS, MODELS
@@ -274,6 +274,8 @@ COLUMNS = {
     # 登記工廠（sitefloor/factory.py）
     "factory_n": "登記工廠數", "factory_ind": "工廠產業類別", "factory_hazard": "製程危害（參考分級）",
     "factory_flags": "特殊危害產品",
+    # 營業登記（sitefloor/business.py）：只算現場營業類行業
+    "biz_n": "營業登記家數（現場營業類）", "biz_ind": "營業類別（家數、樓層）", "biz_fire": "用火／高風險營業",
     "shed_flag": "疑似鐵皮廠房（需現勘庫板）",
     # 依樓層推定的法定消防設備（sitefloor/firecode.py），不代表實際設置
     "code_sprinkler": "自動撒水（依法推定）", "code_power": "緊急電源（依法推定）",
@@ -610,6 +612,10 @@ def lookup_many(
     if "ambiguous" in df:
         df.loc[df.ambiguous.fillna(False).astype(bool), [c for c in _CLEAR_ON_AMBIGUOUS if c in df]] = None
     df = _add_risk(con, df)
+    biz = pd.DataFrame([business.summarize([b], [n]) for b, n in zip(
+        df.get("biz", pd.Series(index=df.index, dtype=object)), df.get("biz_n", pd.Series(index=df.index, dtype=object)))],
+        index=df.index, columns=["biz_n", "biz_ind", "biz_fire"])
+    df[list(biz.columns)] = biz
     code = pd.DataFrame([firecode.required(f) for f in df.floors_above], index=df.index)
     df[list(code.columns)] = code
     df["shed_flag"] = [firecode.shed(*x) for x in zip(
@@ -706,7 +712,7 @@ def lookup(
     out["bldg_uid"] = None if _na(r.bldg_uid) else r.bldg_uid
     out["osm_uid"] = None if _na(r.osm_uid) else r.osm_uid
     for k in ("floors_above", "floors_below", "unit_floor", "year", "t_n", "fire_station_m", "hydrant_m", "hydrants_100m",
-              "neighbors_10m", "factory_n"):
+              "neighbors_10m", "factory_n", "biz_n"):
         if out[k] is not None:
             out[k] = int(out[k])
     # 其餘 numpy 數值轉成 Python 型別（FastAPI 不會序列化 numpy.int32）
@@ -798,7 +804,7 @@ _SEVERITY = {"flood500": ["0.3-0.5", "0.5-1.0", "1.0-2.0", "2.0-3.0", ">3.0"],
              "liquefaction": ["低潛勢", "中潛勢", "高潛勢"]}
 RISK_FIELDS = [*RISK_HAZARDS, "usage", "usage_floors", "usage_source", "zoning", "fire_station", "fire_station_m", "hydrant_m",
                "hydrants_100m", "neighbor_m", "neighbors_10m", "factory_n", "factory_ind", "factory_hazard",
-               "factory_flags"]
+               "factory_flags", "biz_n", "biz_ind", "biz_fire"]
 
 
 def _mode(vals: list):
@@ -1009,4 +1015,6 @@ def building_risk(con: duckdb.DuckDBPyConnection, doors) -> dict:
     fl = sorted({x for rec in fac if isinstance(rec.get("factory_flags"), str)
                  for x in rec["factory_flags"].split("、")})
     out["factory_flags"] = "、".join(fl) or None
+    # 營業登記：棟內各門牌的類別家數相加、樓層合併
+    out.update(business.summarize([rec.get("biz") for rec in recs], [rec.get("biz_n") for rec in recs]))
     return out

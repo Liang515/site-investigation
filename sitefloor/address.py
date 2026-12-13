@@ -6,10 +6,12 @@
 """
 import json
 import re
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
-_FW = str.maketrans("０１２３４５６７８９－（）　", "0123456789-() ")
+# 全形數字、括號、空白；橫線類（－―─—）一律當「-」（營業登記地址常寫「43―1號」）
+_FW = str.maketrans("０１２３４５６７８９－―─—（）　", "0123456789----() ")
 _CN = {"零": 0, "〇": 0, "一": 1, "二": 2, "兩": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
 _CN_DIGITS = "零一二三四五六七八九"
 
@@ -75,6 +77,22 @@ class Addr:
 _FLOOR = re.compile(r"^(?:(地下|B)([0-9一二三四五六七八九十]+)(?:樓|F|層)?|()([0-9一二三四五六七八九十百]+)(?:樓|F|層))(之\d+)?", re.IGNORECASE)
 
 
+MAX_BASEMENT = 10  # 臺灣最深的地下室約 B8
+_ROOM = re.compile(r"^騎樓|^地下(?:室|層|樓)?(?![0-9一二三四五六七八九十])")
+# 「1、2樓」「1-3樓」「1至2樓」：取第一個樓層
+_MULTI = re.compile(r"^([0-9一二三四五六七八九十百]+)(?:[、,，.．﹒\-~～至及和][0-9一二三四五六七八九十百]+)+(?=樓|F|層)",
+                    re.IGNORECASE)
+
+
+def _floor_text(rest: str) -> str:
+    """門牌號之後的樓層文字整理成 _FLOOR 認得的寫法：全形英文（Ｂ１、１Ｆ）、括號「(1樓)」、多個樓層、騎樓、沒寫層數的地下室。"""
+    r = unicodedata.normalize("NFKC", rest).lstrip("(")
+    m = _ROOM.match(r)
+    if m:
+        return ("1樓" if m.group().startswith("騎樓") else "地下1樓") + r[m.end():]
+    return _MULTI.sub(r"\1", r)
+
+
 _AMBIGUOUS_TOWNS = {t for t in {t for ts in TOWNS.values() for t in ts}
                     if sum(t in ts for ts in TOWNS.values()) > 1}
 
@@ -137,10 +155,11 @@ def parse(text: str, county: str = "", town: str = "") -> Addr:
     if sub and not re.match(r"^之\d+(樓|F)", rest, re.IGNORECASE):
         a.base = a.base[:-1] + f"之{sub.group(1)}號"
         rest = rest[sub.end():]
-    fm = _FLOOR.match(rest)
+    fm = _FLOOR.match(_floor_text(rest))
     if fm:
         n = cn2int(fm.group(2) or fm.group(4))
-        if n is not None:
+        # 「B177」「B216」多半是攤位編號，不是地下層；地上超過 110 層也不是樓層
+        if n is not None and n <= (MAX_BASEMENT if fm.group(1) else 110):
             a.floor = -n if fm.group(1) else n
             a.unit = fm.group(5) or ""
     return a

@@ -240,6 +240,12 @@ def check_sources(state: dict, force: bool) -> tuple[dict, set, list[str], list[
     if tok:
         new["factory"] = tok
     today = dt.date.today()
+    # 營業登記每天更新、data.gov.tw 的更新時間卻不會變：改成每月重抓一次（business.download 依月份判斷）
+    month = f"{today:%Y-%m}"
+    if force or (state.get("business") and state["business"] != month):
+        notes.append(f"營業登記每月更新（{month}）")
+        steps.add("risk")
+    new["business"] = month
     if today.month == 1 and state.get("annual_remind") != str(today.year):
         manual.append(f"年度資料集檢查（民國 {today.year - 1911} 年）：請確認臺北使用執照與土石流潛勢溪流是否已開新年度資料集")
         new["annual_remind"] = str(today.year)

@@ -7,7 +7,7 @@
 - stats_bldg(county, town, dim, bucket, n)：有實價紀錄的門牌（一個門牌號≈一棟）的屋齡、型態、構造、總樓層分布
   每個門牌取最近一筆有該欄位的紀錄（含租賃：只用建物欄位，不用價格）
 - stats_risk(county, town, doors, flood, flood_deep, fault, landslide, debris, liq_high, liq_mid, liq_low,
-  fire_far, fire_m)：門牌落在各災害潛勢範圍的數量（該縣市有沒有圖資見 risk_coverage）
+  fire_far, fire_m)：有座標的門牌（door_risk.on_map）落在各災害潛勢範圍的數量（該縣市有沒有圖資見 risk_coverage）
 
 用法：uv run python -m sitefloor.stats   （trades、risk 之後，export 之前）
 """
@@ -115,7 +115,7 @@ SELECT county, town, dim, bucket, count(*)::INT AS n FROM lv GROUP BY ALL ORDER 
 
 RISK_SQL = f"""
 CREATE OR REPLACE TABLE stats_risk AS
-WITH src AS (SELECT * FROM door_risk),
+WITH src AS (SELECT * FROM door_risk WHERE on_map),  -- 只有工廠、營業登記而沒有座標的門牌不算（沒有災害潛勢可比）
 lv AS ({LEVELS})
 SELECT county, town, count(*)::INT AS doors,
        count(flood500)::INT AS flood,

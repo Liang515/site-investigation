@@ -30,7 +30,7 @@ SERVE_DIR = ROOT / "data" / "serve"
 # 改到這些檔案時要重建的步驟（其餘建庫程式的改動等每週更新重建）
 NAMES_FILES = {"sitefloor/names.py", "curated/building_names.csv"}
 STATS_FILES = {"sitefloor/stats.py"}
-RISK_FILES = {"sitefloor/risk.py", "sitefloor/factory.py"}  # 重跑約 1.5 分鐘；stats 用到 door_risk
+RISK_FILES = {"sitefloor/risk.py", "sitefloor/factory.py", "sitefloor/business.py"}  # 重跑約 1.5 分鐘；stats 用到 door_risk
 EXPORT_FILES = {"sitefloor/export.py"}
 ROAD_PTS_FILES = {"sitefloor/road_pts.py"}  # 約 40 秒；只用到 OSM 道路與行政區界
 QUIET_S = 30 * 60  # 最新 commit 至少這麼久沒有新的 commit 才部署

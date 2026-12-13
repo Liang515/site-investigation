@@ -29,10 +29,11 @@ def _con():
         VALUES ('臺北市', '大安區', '仁愛路7號', '住宅大樓(11層含以上有電梯)', '2024-08-01', '買賣', '實價登錄', 200000, 1, 0),
                ('臺北市', '大安區', '仁愛路8號', '住宅大樓(11層含以上有電梯)', '2024-08-01', '買賣', '實價登錄', 320000, 1, 2000000)""")
     con.execute("""CREATE TABLE door_risk AS SELECT * FROM (VALUES
-        ('臺北市', '大安區', '仁愛路0號', '0.5-1.0', NULL, NULL, NULL, '高潛勢', 500),
-        ('臺北市', '大安區', '仁愛路1號', NULL, NULL, NULL, NULL, '低潛勢', 4000),
-        ('新北市', '板橋區', '文化路1號', '0.3-0.5', '新莊斷層', NULL, NULL, NULL, 800))
-        t(county, town, base, flood500, fault, landslide, debris, liquefaction, fire_station_m)""")
+        ('臺北市', '大安區', '仁愛路0號', '0.5-1.0', NULL, NULL, NULL, '高潛勢', 500, true),
+        ('臺北市', '大安區', '仁愛路1號', NULL, NULL, NULL, NULL, '低潛勢', 4000, true),
+        ('新北市', '板橋區', '文化路1號', '0.3-0.5', '新莊斷層', NULL, NULL, NULL, 800, true),
+        ('臺北市', '大安區', '沒座標1號', NULL, NULL, NULL, NULL, NULL, NULL, false))  -- 只有營業登記：不算
+        t(county, town, base, flood500, fault, landslide, debris, liquefaction, fire_station_m, on_map)""")
     stats.build(con)
     return con
 

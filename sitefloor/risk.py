@@ -25,7 +25,8 @@
 輸出：
 - door_risk：county, town, base, flood500, flood650, liquefaction, fault, landslide, debris, usage, zoning,
   fire_station, fire_station_m, hydrant_m, hydrants_100m, neighbor_m, neighbors_10m,
-  factory_n, factory_ind, factory_hazard, factory_flags（登記工廠，見 factory.py）
+  factory_n, factory_ind, factory_hazard, factory_flags（登記工廠，見 factory.py）, biz_n, biz（營業登記，見 business.py）,
+  on_map（門牌有座標；只有工廠或營業登記、不在門牌點位裡的門牌＝false，區域統計不算）
   （neighbor_m 空白但 neighbors_10m 有值＝NEIGHBOR_MAX 公尺內沒有其他建物；兩個都空白＝門牌不在 OSM 建物裡）
   （災害欄位：落在範圍內才有值；沒有值＝不在範圍內或該區沒有圖資，見 risk_coverage）
 - hazard_zones：kind, value, rank, 外接矩形, wkb — 地圖圖層用（外框簡化 5 公尺、經緯度）
@@ -45,7 +46,7 @@ import pandas as pd
 import pyogrio
 import shapely
 
-from sitefloor import factory
+from sitefloor import business, factory
 from sitefloor.db import connect
 from sitefloor.lookup import NO_MAP
 
@@ -323,6 +324,7 @@ def main():
               "fault": lambda: geosens_layer("F"), "landslide": lambda: geosens_layer("L"),
               "debris": debris_layer, "liquefaction": liquefaction_layer}
     out = doors[["county", "town", "base"]].copy()
+    out["on_map"] = True
     for k, load in layers.items():
         layer = load()
         out[k] = _match(pts, layer)
@@ -344,6 +346,14 @@ def main():
         fac = factory.door_factory(pd.DataFrame(columns=["工廠地址", "工廠登記狀態", "產業類別", "主要產品"]))
     out = out.merge(fac, on=["county", "town", "base"], how="outer")  # 不在門牌點位裡的工廠門牌也收（查詢用門牌文字比對）
     print(f"  登記工廠：門牌 {len(fac):,}（製程危害高 {(fac.factory_hazard == '高').sum():,}）（{time.time() - t:.0f}s）")
+    try:
+        biz = business.load()
+    except (OSError, ValueError, KeyError, StopIteration, zipfile.BadZipFile) as e:  # 下載失敗又沒有舊檔：先不放
+        print(f"  營業登記：無法取得（{e}），略過")
+        biz = business.empty()
+    out = out.merge(biz, on=["county", "town", "base"], how="outer")  # 同工廠：不在門牌點位裡的也收
+    print(f"  營業登記：門牌 {len(biz):,}（現場營業 {biz.biz_n.sum():,} 家，"
+          f"有用火／高風險類 {biz.biz.str.contains('|'.join(business.FIRE_CATS), regex=True).sum():,}）（{time.time() - t:.0f}s）")
 
     nb = door_neighbors(con)
     out = out.merge(nb, on=["county", "town", "base"], how="left")
@@ -367,6 +377,7 @@ def main():
                    QUALIFY row_number() OVER (PARTITION BY county, town, base ORDER BY k DESC, zoning) = 1)
         SELECT county, town, base, u.usage, z.zoning FROM u FULL JOIN z USING (county, town, base)""").df()
     out = out.merge(use, on=["county", "town", "base"], how="outer")
+    out["on_map"] = out["on_map"].fillna(False).astype(bool)
     hazard = [*layers]
     # 有座標的門牌都有安全防護資料，所以全部都存
     con.execute("CREATE OR REPLACE TABLE door_risk AS SELECT * FROM out")
