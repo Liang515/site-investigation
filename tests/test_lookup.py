@@ -155,6 +155,15 @@ def test_trade_records():
     top = trade_records(con, one)[0]
     assert (top["grp"], top["special"]) == ("華廈", True)
     assert trade_records(con, one)[1]["special"] is False
+    # 含車位但車位總價 0：標記車位價格未拆分；有拆開或沒有車位的不標
+    con.execute("""INSERT INTO trades (county, town, base, floor, trade_date, kind, total_price, source, park_n, park_price)
+                   VALUES ('臺北市', '大安區', '信義路三段1號', 8, '2026-04-01', '買賣', 20000000, '實價登錄', 1, 0),
+                          ('臺北市', '大安區', '信義路三段1號', 9, '2026-05-01', '買賣', 22000000, '實價登錄', 1, 2000000)""")
+    got = trade_records(con, one)
+    assert [r["park_unsplit"] for r in got[:4]] == [False, True, False, False]
+    # 舊部署檔沒有車位個數欄位：照列，不標
+    con.execute("ALTER TABLE trades DROP COLUMN park_n")
+    assert [r["park_unsplit"] for r in trade_records(con, one)[:2]] == [False, False]
 
 
 def test_landmark_floors_override_estimates(monkeypatch):

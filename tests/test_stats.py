@@ -10,7 +10,8 @@ TRADE_COLS = "county, town, base, btype, structure, built_year, total_floors, tr
 def _con():
     con = duckdb.connect()
     con.execute("""CREATE TABLE trades (county VARCHAR, town VARCHAR, base VARCHAR, btype VARCHAR, structure VARCHAR,
-        built_year INT, total_floors INT, trade_date DATE, kind VARCHAR, source VARCHAR, unit_price DOUBLE, note VARCHAR)""")
+        built_year INT, total_floors INT, trade_date DATE, kind VARCHAR, source VARCHAR, unit_price DOUBLE, note VARCHAR,
+        park_n SMALLINT, park_price DOUBLE)""")
     rows = []
     big = "住宅大樓(11層含以上有電梯)"
     for i, p in enumerate([300_000, 310_000, 320_000, 330_000, 340_000]):  # 元／m²
@@ -23,6 +24,10 @@ def _con():
         ("臺北市", "大安區", "空地1號", "其他", None, None, None, dt.date(2025, 1, 1), "買賣", "實價登錄", 50_000, None),  # 只有土地
     ]
     con.executemany(f"INSERT INTO trades ({TRADE_COLS}) VALUES ({', '.join('?' * 12)})", rows)
+    # 含車位：車位價格未拆分（車位總價 0）與有拆開的都照算（排除會讓樣本偏向沒車位的舊屋）
+    con.execute("""INSERT INTO trades (county, town, base, btype, trade_date, kind, source, unit_price, park_n, park_price)
+        VALUES ('臺北市', '大安區', '仁愛路7號', '住宅大樓(11層含以上有電梯)', '2024-08-01', '買賣', '實價登錄', 200000, 1, 0),
+               ('臺北市', '大安區', '仁愛路8號', '住宅大樓(11層含以上有電梯)', '2024-08-01', '買賣', '實價登錄', 320000, 1, 2000000)""")
     con.execute("""CREATE TABLE door_risk AS SELECT * FROM (VALUES
         ('臺北市', '大安區', '仁愛路0號', '0.5-1.0', NULL, NULL, NULL, '高潛勢', 500),
         ('臺北市', '大安區', '仁愛路1號', NULL, NULL, NULL, NULL, '低潛勢', 4000),
@@ -36,10 +41,10 @@ def test_price_levels_and_filters():
     con = _con()
     q = "SELECT n, p50 FROM stats_price WHERE county = ? AND town = ? AND grp = ? AND per = 'Y' AND t = '2024-01-01'"
     n, p50 = con.execute(q, ["臺北市", "大安區", "大樓"]).fetchall()[0]
-    assert n == 5  # 特殊交易、租賃都不算
+    assert n == 7  # 特殊交易、租賃不算；車位價格未拆分照算
     assert p50 == round(320_000 * stats.M2_PER_PING)  # 元／坪
-    assert con.execute(q, ["臺北市", "大安區", "全部"]).fetchall()[0][0] == 5
-    assert con.execute(q, ["臺北市", "", "全部"]).fetchall()[0][0] == 6  # 鄉鎮不明的透天只算進縣市
+    assert con.execute(q, ["臺北市", "大安區", "全部"]).fetchall()[0][0] == 7
+    assert con.execute(q, ["臺北市", "", "全部"]).fetchall()[0][0] == 8  # 鄉鎮不明的透天只算進縣市
     assert con.execute(q, ["全國", "", "透天"]).fetchall()[0][0] == 1
     assert not con.execute("SELECT count(*) FROM stats_price WHERE grp IS NULL OR town IS NULL").fetchall()[0][0]
 
@@ -47,7 +52,7 @@ def test_price_levels_and_filters():
 def test_bldg_one_row_per_door():
     con = _con()
     got = dict(con.execute("SELECT bucket, n FROM stats_bldg WHERE county = '臺北市' AND town = '' AND dim = 'type'").fetchall())
-    assert got == {"大樓": 5, "透天": 1}  # 每個門牌算一次；只有土地（其他）的門牌不算
+    assert got == {"大樓": 7, "透天": 1}  # 每個門牌算一次；只有土地（其他）的門牌不算
     ages = dict(con.execute("SELECT bucket, n FROM stats_bldg WHERE county = '臺北市' AND town = '' AND dim = 'age'").fetchall())
     assert ages["40 年以上"] == 1 and sum(ages.values()) == 6
     assert {b for (b,) in con.execute("SELECT DISTINCT bucket FROM stats_bldg").fetchall()} <= {

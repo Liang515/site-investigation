@@ -730,7 +730,8 @@ WITH tr AS (SELECT unnest(?::VARCHAR[]) AS county, unnest(?::VARCHAR[]) AS town,
 SELECT t.base, t.trade_date, t.floor, t.total_floors, t.btype, t.kind, t.total_price, t.unit_price, t.park_price,
        t.note, t.source,
        {stats.GROUP.replace("btype", "t.btype")} AS grp,  -- 價格圖：和區域統計同一套建物型態與特殊交易規則
-       regexp_matches(coalesce(t.note, ''), '{stats.SPECIAL}') AS special
+       regexp_matches(coalesce(t.note, ''), '{stats.SPECIAL}') AS special,
+       {stats.PARK_UNSPLIT.replace("park_", "t.park_")} AS park_unsplit
 FROM (SELECT DISTINCT county, coalesce(town, '') AS town, base FROM tr) d
 JOIN trades t ON t.county = d.county AND t.base = d.base AND (d.town = '' OR t.town IS NULL OR t.town = d.town)
 WHERE t.kind IN ('買賣', '預售屋') AND t.total_price IS NOT NULL
@@ -741,6 +742,8 @@ QUALIFY row_number() OVER (PARTITION BY t.base, t.trade_date, t.floor, round(t.t
 ORDER BY t.trade_date DESC NULLS LAST, t.base, t.floor
 LIMIT {TRADE_RECORDS_MAX}
 """
+# 部署檔還沒有車位個數欄位（trades 重建前匯出的）：不標車位價格未拆分
+_RECORDS_SQL_NO_PARK = _RECORDS_SQL.replace(stats.PARK_UNSPLIT.replace("park_", "t.park_"), "false")
 
 
 def _clean_val(v):
@@ -775,7 +778,10 @@ def trade_records(con: duckdb.DuckDBPyConnection, doors, *, has_price: bool | No
     cs = [r[0] for r in rows]
     ts = [r[1] or "" for r in rows]
     bs = [r[2] for r in rows]
-    cur = con.execute(_RECORDS_SQL, [cs, ts, bs])
+    try:
+        cur = con.execute(_RECORDS_SQL, [cs, ts, bs])
+    except duckdb.BinderException:
+        cur = con.execute(_RECORDS_SQL_NO_PARK, [cs, ts, bs])
     cols = [c[0] for c in cur.description]
     out = []
     for rec in cur.fetchall():

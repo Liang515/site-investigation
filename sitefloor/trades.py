@@ -114,16 +114,30 @@ def _scaled(s, k: float, zero: bool = False) -> float | None:
     return None if v is None else round(v * k, 2)
 
 
+def park_count(text) -> int | None:
+    """交易筆棟數 → 車位個數：實價登錄「土地1建物1車位2」、臺北週報「土地:1建物:1車位:2」（空白＝0）。"""
+    m = re.search(r"車位:?(\d*)", str(text or ""))
+    return (int(m.group(1)) if m.group(1) else 0) if m else None
+
+
+def first_col(df: pd.DataFrame, *names: str) -> str | None:
+    """各期實價登錄檔的欄位名不一樣（例：車位移轉總面積平方公尺／車位移轉總面積(平方公尺)）：回傳第一個存在的。"""
+    return next((n for n in names if n in df), None)
+
+
 def to_trades(df: pd.DataFrame, *, county: str, address: str, town: str | None,
               floor: str, total: str, btype: str, structure: str, built: str, date: str,
               kind: str | None, source: str, usage: str | None = None, zoning: str | None = None,
               price: str | None = None, total_price: str | None = None, park_price: str | None = None,
-              note: str | None = None, wan: bool = False) -> pd.DataFrame:
+              note: str | None = None, count: str | None = None, park_area: str | None = None,
+              wan: bool = False) -> pd.DataFrame:
     """把任一實價來源（欄位名不同）轉成 trades 表的欄位。
 
-    價格一律存成元、元／m²；wan＝來源的總價是萬元、單價是萬元／坪（臺北市實價週報）。
+    價格一律存成元、元／m²；wan＝來源的總價是萬元、單價是萬元／坪、面積是坪（臺北市實價週報）。
+    count＝交易筆棟數（取車位個數 park_n）；park_area＝車位面積（存成 m²）。
     """
     k_total, k_unit = (1e4, 1e4 / M2_PER_PING) if wan else (1, 1)
+    k_area = M2_PER_PING if wan else 1
     rows = []
     for r in df.to_dict("records"):
         r = {k: (v if isinstance(v, str) else None) for k, v in r.items()}  # NaN → None
@@ -147,10 +161,12 @@ def to_trades(df: pd.DataFrame, *, county: str, address: str, town: str | None,
             "total_price": _scaled(r.get(total_price), k_total) if total_price else None,
             "park_price": _scaled(r.get(park_price), k_total, zero=True) if park_price else None,
             "note": (r.get(note) or None) if note else None,
+            "park_n": park_count(r.get(count)) if count else None,
+            "park_area": _scaled(r.get(park_area), k_area, zero=True) if park_area else None,
         })
     out = pd.DataFrame(rows)
     return out.astype({"floor": "Int16", "total_floors": "Int16", "built_year": "Int16", "unit_price": "Float64",
-                       "total_price": "Float64", "park_price": "Float64"})
+                       "total_price": "Float64", "park_price": "Float64", "park_n": "Int16", "park_area": "Float64"})
 
 
 CTX = ssl.create_default_context(cafile=certifi.where())  # macOS 內建憑證缺 TWCA
@@ -178,9 +194,10 @@ def load_taipei_weekly(con):
     t = to_trades(df, county="臺北市", address="LOCATION", town="DISTRICT", floor="SBUILD",
                   total="TBUILD", btype="BUITYPE", structure="MBUILD", built="FDATE",
                   date="SDATE", kind="CASE_T", source="臺北市實價週報", usage="PBUILD", zoning="LANDA_Z",
-                  price="UPRICE", total_price="TPRICE", park_price="PPRICE", note="RMNOTE", wan=True)
+                  price="UPRICE", total_price="TPRICE", park_price="PPRICE", note="RMNOTE",
+                  count="SCNT", park_area="PAREA", wan=True)
     con.execute("DELETE FROM trades WHERE source = '臺北市實價週報'")
-    con.execute("INSERT INTO trades SELECT * FROM t")
+    con.execute("INSERT INTO trades BY NAME SELECT * FROM t")
     print(f"  快照 {len(snaps)} 份（本次 {p.name}）、{len(df):,} 列 → 有門牌 {len(t):,} 筆、"
           f"有總樓層 {t.total_floors.notna().sum():,} 筆、有建築完成年 {t.built_year.notna().sum():,} 筆")
 
@@ -245,7 +262,9 @@ def load_plvr(con):
         t = to_trades(df, county=county, address="土地位置建物門牌", town="鄉鎮市區", floor="移轉層次",
                       total="總樓層數", btype="建物型態", structure="主要建材", built="建築完成年月",
                       date="交易年月日", kind=None, source="實價登錄", usage="主要用途", zoning="都市土地使用分區",
-                      price="單價元平方公尺", total_price="總價元", park_price="車位總價元", note="備註")
+                      price="單價元平方公尺", total_price="總價元", park_price=first_col(df, "車位總價元", "車位總額元"),
+                      note="備註", count="交易筆棟數",
+                      park_area=first_col(df, "車位移轉總面積平方公尺", "車位移轉總面積(平方公尺)", "車位面積平方公尺"))
         t["kind"] = kind
         t["_id"] = df.loc[df["土地位置建物門牌"].fillna("").str.contains("號"), "編號"].values \
             if "編號" in df else None
@@ -256,7 +275,7 @@ def load_plvr(con):
         t = t[t._id.isna() | ~t._id.duplicated()]
     t = t.drop(columns="_id")
     con.execute("DELETE FROM trades WHERE source = '實價登錄'")
-    con.execute("INSERT INTO trades SELECT * FROM t")
+    con.execute("INSERT INTO trades BY NAME SELECT * FROM t")
     fill_missing_town(con)
     print(f"  原始 {n_raw:,} 列 → 有門牌 {len(t):,} 筆；有總樓層 {t.total_floors.notna().sum():,}、"
           f"有建築完成年 {t.built_year.notna().sum():,}；區段化門牌（含～）{t.base.str.contains('[~～]').sum():,}")

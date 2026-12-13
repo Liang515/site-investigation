@@ -39,7 +39,7 @@ TABLES = {
     "buildings": (None, "uid"),
     "trades": (
         ("county, town, base, floor, total_floors, structure, btype, built_year, trade_date, source, kind, "
-         "total_price, unit_price, park_price, note"),
+         "total_price, unit_price, park_price, note, park_n"),
         "base, county, town",
     ),
     "door_trade": (None, "county, town, base"),

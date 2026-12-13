@@ -1992,7 +1992,7 @@ const M2_PER_PING = 3.305785, TRADES_SHOWN = 5;
 const wan = x => x == null ? "—" : Math.round(x / 1e4).toLocaleString("zh-TW");
 function tradeRows(ts, showBase) {
   return ts.map(t => {
-    const extra = [showBase ? t.base : "", t.park_price > 0 ? `含車位 ${wan(t.park_price)} 萬` : "", t.kind === "預售屋" ? "預售屋" : "",
+    const extra = [showBase ? t.base : "", t.park_price > 0 ? `含車位 ${wan(t.park_price)} 萬` : t.park_unsplit ? "含車位，車位價格未拆分（每坪單價偏低）" : "", t.kind === "預售屋" ? "預售屋" : "",
                    (t.note || "").replace(/[；;\s]+$/, "")].filter(Boolean).join("；");
     return `<tr><td>${esc(t.trade_date || "—")}</td><td class="n">${t.floor != null ? `${esc(t.floor)} 樓` : "—"}</td>
       <td class="n">${wan(t.total_price)} 萬</td>
@@ -2023,7 +2023,7 @@ const median = a => { const v = a.toSorted((x, y) => x - y), m = v.length >> 1; 
 const wanPing = v => `${(v / 1e4).toFixed(v >= 1e6 ? 0 : 1)} 萬`;
 async function tradeChart(cardEl, r) {
   const box = cardEl.querySelector(".tchart");
-  const ok = (r.trades || []).filter(t => t.unit_price > 0 && !t.special && t.grp && t.trade_date);
+  const ok = (r.trades || []).filter(t => t.unit_price > 0 && !t.special && !t.park_unsplit && t.grp && t.trade_date);
   if (!box || ok.length < MIN_TREND) return;
   let charts;
   try { charts = await import("/charts.js?v=3"); } catch { return; }
@@ -2076,7 +2076,7 @@ async function tradeChart(cardEl, r) {
     statsBtn.href = `/stats?county=${encodeURIComponent(r.county)}${r.town ? `&town=${encodeURIComponent(r.town)}` : ""}&grp=${encodeURIComponent(grp)}`;
   }
   box.querySelector(".tcap").innerHTML = `每坪單價（萬元）。點＝每筆${esc(grp)}買賣（滑過或點擊看明細），實線＝這棟逐年中位數（該年 2 筆以上）`
-    + (area.length ? `，虛線＝${esc(areaName)}中位數` : "") + `。已排除親友間、含增建等特殊交易；單價受樓層、坪數、屋況影響，只是粗略趨勢，不是估價。`;
+    + (area.length ? `，虛線＝${esc(areaName)}中位數` : "") + `。已排除親友間、含增建等特殊交易與車位價格未拆分的交易；單價受樓層、坪數、屋況影響，只是粗略趨勢，不是估價。`;
 }
 
 // ── 問題回報（補上網路錯誤處理，避免按鈕卡在停用狀態） ──

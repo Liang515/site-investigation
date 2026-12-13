@@ -39,3 +39,24 @@ def test_to_trades_prices():
     df.loc[0, ["u", "p", "pp"]] = ["99.17", "1200", "-"]
     r = to_trades(df, **cols, wan=True).iloc[0]
     assert r.total_price == 12000000 and abs(r.unit_price - 991700 / M2_PER_PING) < 1 and pd.isna(r.park_price)
+
+
+def test_park_count_and_area():
+    import pandas as pd
+
+    from sitefloor.trades import M2_PER_PING, first_col, park_count, to_trades
+
+    assert park_count("土地1建物1車位2") == 2  # 實價登錄
+    assert park_count("土地:1建物:1車位:1") == 1 and park_count("土地:1建物:1車位:") == 0  # 臺北週報（空白＝0）
+    assert park_count("土地1建物1車位0") == 0 and park_count(None) is None
+    df = pd.DataFrame({"車位移轉總面積(平方公尺)": ["1"]})
+    assert first_col(df, "車位移轉總面積平方公尺", "車位移轉總面積(平方公尺)") == "車位移轉總面積(平方公尺)"
+    assert first_col(df, "x") is None
+    cols = {"county": "臺北市", "address": "a", "town": None, "floor": "f", "total": "t", "btype": "b", "structure": "s",
+            "built": "y", "date": "d", "kind": None, "source": "x", "count": "c", "park_area": "pa"}
+    df = pd.DataFrame([{"a": "臺北市大安區信義路三段1號", "f": "五層", "t": "十層", "b": None, "s": None, "y": None,
+                        "d": "1150101", "c": "土地1建物1車位1", "pa": "10"}])
+    r = to_trades(df, **cols).iloc[0]
+    assert (r.park_n, r.park_area) == (1, 10)
+    r = to_trades(df, **cols, wan=True).iloc[0]  # 週報面積是坪
+    assert abs(r.park_area - 10 * M2_PER_PING) < 0.01

@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS trades (
     usage VARCHAR, zoning VARCHAR,  -- 主要用途（住家用、商業用…）、都市土地使用分區
     unit_price DOUBLE,  -- 單價（元／m²；租賃為租金單價）
     total_price DOUBLE, park_price DOUBLE,  -- 總價、車位總價（元；租賃為月租金）
-    note VARCHAR  -- 備註（特殊交易、含增建等）
+    note VARCHAR,  -- 備註（特殊交易、含增建等）
+    park_n SMALLINT, park_area DOUBLE  -- 車位個數（交易筆棟數）、車位面積（m²）
 );
 -- 舊資料庫補欄位（CREATE TABLE IF NOT EXISTS 不會加新欄位）
 ALTER TABLE trades ADD COLUMN IF NOT EXISTS usage VARCHAR;
@@ -39,6 +40,8 @@ ALTER TABLE trades ADD COLUMN IF NOT EXISTS unit_price DOUBLE;
 ALTER TABLE trades ADD COLUMN IF NOT EXISTS total_price DOUBLE;
 ALTER TABLE trades ADD COLUMN IF NOT EXISTS park_price DOUBLE;
 ALTER TABLE trades ADD COLUMN IF NOT EXISTS note VARCHAR;
+ALTER TABLE trades ADD COLUMN IF NOT EXISTS park_n SMALLINT;
+ALTER TABLE trades ADD COLUMN IF NOT EXISTS park_area DOUBLE;
 ALTER TABLE buildings ADD COLUMN IF NOT EXISTS permit_no VARCHAR;
 ALTER TABLE buildings ADD COLUMN IF NOT EXISTS annex BOOLEAN;
 """
