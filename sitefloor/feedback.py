@@ -74,8 +74,11 @@ def validate(body: dict) -> dict:
             "shown": clean(body.get("shown"), 20), "building": building, "quick": quick}
 
 
-def summary(fb: dict) -> str:
-    """純文字摘要（推播、部署紀錄用）。"""
+def summary(fb: dict, contact: bool = True) -> str:
+    """純文字摘要（GitHub Issue、推播、部署紀錄用）。
+
+    contact=False：聯絡方式只標「有留」，不寫內容（推播經第三方 ntfy、部署紀錄都不該留使用者的 Email／電話）。
+    """
     kind = KINDS[fb.get("kind") or "floors"] + ("（一鍵標記，未填細節）" if fb.get("quick") else "")
     lines = [f"類型：{kind}", f"地址：{fb['address'] or NO_PLACE}"]
     if fb["shown"]:
@@ -89,7 +92,7 @@ def summary(fb: dict) -> str:
     if fb.get("building"):
         lines.append(f"建物：{fb['building']}（在地圖上點選的建物）")
     if fb["contact"]:
-        lines.append(f"聯絡：{fb['contact']}")
+        lines.append(f"聯絡：{fb['contact']}" if contact else "聯絡：有留（見 GitHub Issue）")
     return "\n".join(lines)
 
 

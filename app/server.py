@@ -284,7 +284,7 @@ async def api_feedback(request: Request):
 
 def _send_feedback(fb: dict, cfg: dict) -> int:
     """回報送到 GitHub Issue、ntfy；回傳成功送出的管道數。"""
-    msg = feedback.summary(fb)
+    msg = feedback.summary(fb, contact=False)  # 聯絡方式只進私人 GitHub Issue，不進部署紀錄與 ntfy
     print("[feedback]", msg.replace("\n", " | "))  # 也留在部署紀錄
     sent = 0
     if cfg["github_repo"] and cfg["github_token"]:

@@ -841,7 +841,7 @@ const map = !MAP_OK ? NOOP : new maplibregl.Map({
         attribution: "建物外框：<a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\" rel=\"noopener\">© OpenStreetMap 貢獻者</a>、臺中市政府、臺北市政府｜樓層與門牌：內政部實價登錄、各縣市政府門牌與使用執照資料（<a href=\"/about\">完整來源</a>）" },
       pin: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
       ...Object.fromEntries(HAZARDS.map(h => [`hz-${h.kind}`, { type: "geojson", data: { type: "FeatureCollection", features: [] },
-        attribution: "災害潛勢：經濟部水利署、地質調查及礦業管理中心、農業部、臺南市政府、內政部消防署" }])),
+        attribution: "災害潛勢：經濟部水利署、地質調查及礦業管理中心、農業部、內政部消防署、台灣自來水公司、臺北自來水事業處" }])),
     },
     layers: [
       ...Object.keys(BASEMAPS).map(id => ({
@@ -1484,9 +1484,9 @@ function riskChipsHtml(r, leadHtml = "") {
   if (isHit(r.debris)) chips.push(`<a class="chip chip-danger" href="#risk-detail">土石流</a>`);
   const naturalHit = chips.length > 0;
   if (r.factory_hazard === "高") {
-    chips.push(`<a class="chip chip-danger" href="#risk-detail">高危害工廠${r.factory_flags ? `（${esc(r.factory_flags)}）` : ""}</a>`);
+    chips.push(`<a class="chip chip-danger" href="#risk-detail">工廠製程危害：高${r.factory_flags ? `（${esc(r.factory_flags)}）` : ""}</a>`);
   } else if (r.factory_hazard === "中") {
-    chips.push(`<a class="chip chip-warn" href="#risk-detail">中危害工廠</a>`);
+    chips.push(`<a class="chip chip-warn" href="#risk-detail">工廠製程危害：中</a>`);
   }
   if (r.shed_flag) chips.push(`<a class="chip chip-warn" href="#risk-detail">疑似鐵皮廠房</a>`);
   if (r.biz_fire) chips.push(`<a class="chip chip-warn" href="#risk-detail">用火／高風險營業：${esc(r.biz_fire)}</a>`);

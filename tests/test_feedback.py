@@ -138,3 +138,10 @@ def test_review_rebuild_matches_pipeline():
     # 和每週更新改到校正表時重跑的步驟一致（曾漏掉 tiers）
     assert set(review.REBUILD) == update.NEEDS["curated"]
     assert review.REBUILD == sorted(review.REBUILD, key=update.PIPELINE.index)
+
+
+def test_contact_only_in_github_issue():
+    fb = feedback.validate({"address": "某地址", "floors_above": "12", "contact": "someone@example.com"})
+    assert "someone@example.com" in feedback.issue(fb)["body"]  # 私人 GitHub Issue 留聯絡方式
+    short = feedback.summary(fb, contact=False)  # 部署紀錄與 ntfy 推播
+    assert "someone@example.com" not in short and "聯絡：有留" in short
