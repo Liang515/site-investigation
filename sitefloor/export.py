@@ -24,9 +24,10 @@ FLOAT_COLS = {"lon", "lat", "minlon", "minlat", "maxlon", "maxlat"}
 # 外框座標的小數位數：建物 6 位（約 0.1 m）；災害潛勢圖原始解析度數十公尺，5 位（約 1 m）
 WKB_DECIMALS = {"buildings": 6, "osm_buildings": 6, "osm_parts": 6, "hazard_zones": 5}
 
-# 租賃的價格不放上網站（租金＋門牌會指向現任房客），只留樓層等建物資料
+# 租賃的價格、面積不放上網站（租金＋門牌會指向現任房客），只留樓層等建物資料
 SALE_ONLY = "CASE WHEN kind <> '租賃' THEN \"{c}\" END"
-EXPR = {"trades": {c: SALE_ONLY.format(c=c) for c in ("total_price", "unit_price", "park_price", "note")}}
+EXPR = {"trades": {c: SALE_ONLY.format(c=c) for c in ("total_price", "unit_price", "park_price", "note")}
+                  | {c: "round(" + SALE_ONLY.format(c=c) + ", 1)::FLOAT" for c in ("total_area", "main_area")}}
 
 # 空間表用較小的 row group，讓 bbox 查詢可以跳過更多不相干的區塊
 ROW_GROUP_SIZES = {"buildings": 25000, "osm_buildings": 25000, "hazard_zones": 25000, "pillars": 25000}
@@ -39,7 +40,7 @@ TABLES = {
     "buildings": (None, "uid"),
     "trades": (
         ("county, town, base, floor, total_floors, structure, btype, built_year, trade_date, source, kind, "
-         "total_price, unit_price, park_price, note, park_n"),
+         "total_price, unit_price, park_price, note, park_n, total_area, main_area"),
         "base, county, town",
     ),
     "door_trade": (None, "county, town, base"),
@@ -55,6 +56,8 @@ TABLES = {
     "coverage": (None, "county"),
     "permits": (None, "base, county, town"),
     "tp_build_permits": (None, "build_permit_no"),
+    "permit_area": (None, "permit_no, county"),
+    "door_ratio": (None, "base, county, town"),
     "osm_buildings": (None, "floor(minlat / 0.02), floor(minlon / 0.02), minlon, minlat"),
     # 不含外框 wkb、依 uid 排序：給查地址與點選建物（WHERE uid = ?）秒跳區塊，不必掃 40 MB 的 osm_buildings
     "osm_meta": (

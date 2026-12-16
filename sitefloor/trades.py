@@ -130,11 +130,13 @@ def to_trades(df: pd.DataFrame, *, county: str, address: str, town: str | None,
               kind: str | None, source: str, usage: str | None = None, zoning: str | None = None,
               price: str | None = None, total_price: str | None = None, park_price: str | None = None,
               note: str | None = None, count: str | None = None, park_area: str | None = None,
+              total_area: str | None = None, main_area: str | None = None, aux_areas: tuple[str, ...] = (),
               wan: bool = False) -> pd.DataFrame:
     """把任一實價來源（欄位名不同）轉成 trades 表的欄位。
 
     價格一律存成元、元／m²；wan＝來源的總價是萬元、單價是萬元／坪、面積是坪（臺北市實價週報）。
     count＝交易筆棟數（取車位個數 park_n）；park_area＝車位面積（存成 m²）。
+    total_area＝建物總面積（含公設、車位）、main_area＝主建物、aux_areas＝附屬建物與陽台（加總）；都存成 m²。
     """
     k_total, k_unit = (1e4, 1e4 / M2_PER_PING) if wan else (1, 1)
     k_area = M2_PER_PING if wan else 1
@@ -163,10 +165,14 @@ def to_trades(df: pd.DataFrame, *, county: str, address: str, town: str | None,
             "note": (r.get(note) or None) if note else None,
             "park_n": park_count(r.get(count)) if count else None,
             "park_area": _scaled(r.get(park_area), k_area, zero=True) if park_area else None,
+            "total_area": _scaled(r.get(total_area), k_area) if total_area else None,
+            "main_area": _scaled(r.get(main_area), k_area) if main_area else None,
+            "aux_area": sum(_scaled(r.get(c), k_area) or 0 for c in aux_areas) if aux_areas else None,
         })
     out = pd.DataFrame(rows)
     return out.astype({"floor": "Int16", "total_floors": "Int16", "built_year": "Int16", "unit_price": "Float64",
-                       "total_price": "Float64", "park_price": "Float64", "park_n": "Int16", "park_area": "Float64"})
+                       "total_price": "Float64", "park_price": "Float64", "park_n": "Int16", "park_area": "Float64",
+                       "total_area": "Float64", "main_area": "Float64", "aux_area": "Float64"})
 
 
 CTX = ssl.create_default_context(cafile=certifi.where())  # macOS 內建憑證缺 TWCA
@@ -195,7 +201,7 @@ def load_taipei_weekly(con):
                   total="TBUILD", btype="BUITYPE", structure="MBUILD", built="FDATE",
                   date="SDATE", kind="CASE_T", source="臺北市實價週報", usage="PBUILD", zoning="LANDA_Z",
                   price="UPRICE", total_price="TPRICE", park_price="PPRICE", note="RMNOTE",
-                  count="SCNT", park_area="PAREA", wan=True)
+                  count="SCNT", park_area="PAREA", total_area="FAREA", wan=True)
     con.execute("DELETE FROM trades WHERE source = '臺北市實價週報'")
     con.execute("INSERT INTO trades BY NAME SELECT * FROM t")
     print(f"  快照 {len(snaps)} 份（本次 {p.name}）、{len(df):,} 列 → 有門牌 {len(t):,} 筆、"
@@ -264,7 +270,10 @@ def load_plvr(con):
                       date="交易年月日", kind=None, source="實價登錄", usage="主要用途", zoning="都市土地使用分區",
                       price="單價元平方公尺", total_price="總價元", park_price=first_col(df, "車位總價元", "車位總額元"),
                       note="備註", count="交易筆棟數",
-                      park_area=first_col(df, "車位移轉總面積平方公尺", "車位移轉總面積(平方公尺)", "車位面積平方公尺"))
+                      park_area=first_col(df, "車位移轉總面積平方公尺", "車位移轉總面積(平方公尺)", "車位面積平方公尺"),
+                      total_area=first_col(df, "建物移轉總面積平方公尺", "建物移轉總面積(平方公尺)"),
+                      main_area=first_col(df, "主建物面積"),
+                      aux_areas=tuple(c for c in ("附屬建物面積", "陽台面積") if c in df))
         t["kind"] = kind
         t["_id"] = df.loc[df["土地位置建物門牌"].fillna("").str.contains("號"), "編號"].values \
             if "編號" in df else None

@@ -15,7 +15,7 @@ import duckdb
 if TYPE_CHECKING:
     import pandas as pd
 
-from sitefloor import business, firecode, landmarks, names, stats
+from sitefloor import areas, business, firecode, landmarks, names, stats
 from sitefloor.address import parse
 from sitefloor.derive import BTYPE_UNIT_SKIP, DOOR_RE, NEAR_GRID, btype_mode_sql
 from sitefloor.models import MODEL_FLOORS, MODELS
@@ -264,6 +264,9 @@ COLUMNS = {
     "structure": "構造", "btype": "建物型態", "btype_source": "型態來源", "year": "年份", "year_kind": "年份類型",
     "source": "資料來源", "level": "比對方式", "confidence": "信心", "note": "說明",
     "t_n": "實價筆數", "lon": "經度", "lat": "緯度",
+    # 面積（sitefloor/areas.py）
+    "total_area": "總樓地板面積（m²，使照）", "total_area_note": "總樓地板面積說明",
+    "public_ratio": "公設比（%，買賣中位數）", "public_ratio_n": "公設比筆數",
     # 建物風險資訊（sitefloor/risk.py）
     "usage": "主要用途", "usage_floors": "各樓層用途", "usage_source": "用途來源", "zoning": "使用分區",
     "flood500": "淹水潛勢（24小時500mm）", "flood650": "淹水潛勢（24小時650mm）", "liquefaction": "土壤液化潛勢",
@@ -612,6 +615,7 @@ def lookup_many(
     if "ambiguous" in df:
         df.loc[df.ambiguous.fillna(False).astype(bool), [c for c in _CLEAR_ON_AMBIGUOUS if c in df]] = None
     df = _add_risk(con, df)
+    df = _add_areas(con, df)
     biz = pd.DataFrame([business.summarize([b], [n]) for b, n in zip(
         df.get("biz", pd.Series(index=df.index, dtype=object)), df.get("biz_n", pd.Series(index=df.index, dtype=object)))],
         index=df.index, columns=["biz_n", "biz_ind", "biz_fire"])
@@ -625,6 +629,40 @@ def lookup_many(
         if c not in df:
             df[c] = None
     return df.sort_values("idx").reset_index(drop=True)
+
+
+# 總樓地板面積：和樓層用同一張使照；公設比：門牌自己的買賣（之號沒有時退回主號），總樓層要和查到的樓層相同
+_AREA_SQL = """SELECT k.i, p.total_area, p.bldg_n FROM ak k JOIN permit_area p ON p.permit_no = k.p_no AND p.county = k.county"""
+_RATIO_SQL = """
+WITH k AS (
+    SELECT i, county, town, base AS b, floors, 0 AS pri FROM ak
+    UNION ALL SELECT i, county, town, base_main, floors, 1 FROM ak WHERE base_main <> base
+)
+SELECT k.i, r.ratio, r.n FROM k JOIN door_ratio r
+  ON r.base = k.b AND r.county = k.county AND r.town = k.town AND r.floors = k.floors
+QUALIFY row_number() OVER (PARTITION BY k.i ORDER BY k.pri) = 1"""
+
+
+def _add_areas(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> pd.DataFrame:
+    """使照的總樓地板面積與實價登錄算出的公設比（areas.py）；部署檔還沒有這兩張表時留空。"""
+    import pandas as pd
+
+    keys = pd.DataFrame({"i": df.index, "county": df.county, "town": df.town,
+                         "base": df.base_q if "base_q" in df else df.base, "base_main": df.base_main,
+                         "p_no": df.p_no.where(df.town.notna()),  # 多個行政區都有此門牌時不知道是哪一張
+                         "floors": pd.to_numeric(df.floors_above)})
+    con.register("ak", keys.astype({c: "string" for c in ("county", "town", "base", "base_main", "p_no")}))
+    area = _optional(con, _AREA_SQL, ["i", "total_area", "bldg_n"])
+    ratio = _optional(con, _RATIO_SQL, ["i", "ratio", "n"])
+    con.unregister("ak")
+    for c in ("total_area", "total_area_note", "public_ratio", "public_ratio_n"):
+        df[c] = None
+    for r in area.itertuples():
+        for c, v in areas.area_fields(r.total_area, None if _na(r.bldg_n) else r.bldg_n, df.at[r.i, "p_no"]).items():
+            df.at[r.i, c] = v
+    for r in ratio.itertuples():
+        df.at[r.i, "public_ratio"], df.at[r.i, "public_ratio_n"] = round(float(r.ratio), 1), int(r.n)
+    return df
 
 
 _PERMIT_USE_SQL = """
@@ -734,7 +772,7 @@ TRADE_RECORDS_MAX = 300  # 價格圖要用到歷年紀錄；表格只先列最�
 _RECORDS_SQL = f"""
 WITH tr AS (SELECT unnest(?::VARCHAR[]) AS county, unnest(?::VARCHAR[]) AS town, unnest(?::VARCHAR[]) AS base)
 SELECT t.base, t.trade_date, t.floor, t.total_floors, t.btype, t.kind, t.total_price, t.unit_price, t.park_price,
-       t.note, t.source,
+       t.note, t.source, t.total_area, t.main_area,
        {stats.GROUP.replace("btype", "t.btype")} AS grp,  -- 價格圖：和區域統計同一套建物型態與特殊交易規則
        regexp_matches(coalesce(t.note, ''), '{stats.SPECIAL}') AS special,
        {stats.PARK_UNSPLIT.replace("park_", "t.park_")} AS park_unsplit
@@ -748,8 +786,9 @@ QUALIFY row_number() OVER (PARTITION BY t.base, t.trade_date, t.floor, round(t.t
 ORDER BY t.trade_date DESC NULLS LAST, t.base, t.floor
 LIMIT {TRADE_RECORDS_MAX}
 """
-# 部署檔還沒有車位個數欄位（trades 重建前匯出的）：不標車位價格未拆分
-_RECORDS_SQL_NO_PARK = _RECORDS_SQL.replace(stats.PARK_UNSPLIT.replace("park_", "t.park_"), "false")
+# 部署檔還沒有面積欄位（trades 重建前匯出的）：面積留空；更舊的連車位個數也沒有：不標車位價格未拆分
+_RECORDS_SQL_NO_AREA = _RECORDS_SQL.replace("t.total_area, t.main_area", "NULL AS total_area, NULL AS main_area")
+_RECORDS_SQL_NO_PARK = _RECORDS_SQL_NO_AREA.replace(stats.PARK_UNSPLIT.replace("park_", "t.park_"), "false")
 
 
 def _clean_val(v):
@@ -787,13 +826,19 @@ def trade_records(con: duckdb.DuckDBPyConnection, doors, *, has_price: bool | No
     try:
         cur = con.execute(_RECORDS_SQL, [cs, ts, bs])
     except duckdb.BinderException:
-        cur = con.execute(_RECORDS_SQL_NO_PARK, [cs, ts, bs])
+        try:
+            cur = con.execute(_RECORDS_SQL_NO_AREA, [cs, ts, bs])
+        except duckdb.BinderException:
+            cur = con.execute(_RECORDS_SQL_NO_PARK, [cs, ts, bs])
     cols = [c[0] for c in cur.description]
     out = []
     for rec in cur.fetchall():
         d = {k: _clean_val(v) for k, v in zip(cols, rec)}
         if d["trade_date"] is not None:
             d["trade_date"] = d["trade_date"].isoformat() if hasattr(d["trade_date"], "isoformat") else str(d["trade_date"])
+        for k in ("total_area", "main_area"):  # 部署檔存單精度，去掉多餘的小數
+            if d[k] is not None:
+                d[k] = round(d[k], 1)
         out.append(d)
     return out
 
@@ -900,6 +945,11 @@ def building_attrs(con: duckdb.DuckDBPyConnection, doors, floors: int | None = N
             out.update(year=year, year_kind="竣工年（使照）")
         if below is not None:
             out["floors_below"] = below
+        # 使照樓層和本棟不同時多半是隔壁棟的使照，面積不套用
+        p_floors = _clean_val(p[3])
+        if floors is None or p_floors is None or int(p_floors) == int(floors):
+            out.update(areas.permit_total(con, rows[0][0], _clean_val(p[4])))
+    out.update(areas.building_ratio(con, rows, floors))
     return out
 
 

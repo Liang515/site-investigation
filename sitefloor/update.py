@@ -106,17 +106,17 @@ WATCH_ONLY = {
     "北水消防栓": 128639,
 }
 # 步驟的執行順序；trades 之後要重算所有衍生表
-PIPELINE = ["addr", "trades", "derive", "curated", "permits", "osm", "road_pts", "risk", "coverage", "gaps", "tiers", "stats",
-            "export", "smoke"]  # osm 用到 permits；risk 用到 trades（主要用途）、osm（鄰棟距）；tiers 用到 osm、trades、permits；stats 用到 trades、risk
+PIPELINE = ["addr", "trades", "derive", "curated", "permits", "osm", "road_pts", "areas", "risk", "coverage", "gaps", "tiers",
+            "stats", "export", "smoke"]  # areas 用到 trades、使照原始檔； osm 用到 permits；risk 用到 trades（主要用途）、osm（鄰棟距）；tiers 用到 osm、trades、permits；stats 用到 trades、risk
 NEEDS = {
     # 門牌點位：實價補鄉鎮、同棟、附近、OSM 對門牌、災害潛勢都用到，trades 之後全部重跑
-    "addr": {"addr", "trades", "derive", "curated", "osm", "permits", "risk", "coverage", "gaps", "tiers", "stats",
-             "export", "smoke"},
-    "trades": {"trades", "derive", "curated", "osm", "permits", "risk", "coverage", "gaps", "tiers", "stats", "export",
-               "smoke"},
+    "addr": {"addr", "trades", "derive", "curated", "osm", "permits", "areas", "risk", "coverage", "gaps", "tiers",
+             "stats", "export", "smoke"},
+    "trades": {"trades", "derive", "curated", "osm", "permits", "areas", "risk", "coverage", "gaps", "tiers", "stats",
+               "export", "smoke"},
     "curated": {"curated", "osm", "risk", "coverage", "gaps", "tiers", "export", "smoke"},
     "osm": {"curated", "osm", "road_pts", "risk", "coverage", "gaps", "tiers", "export", "smoke"},
-    "permits": {"permits", "osm", "risk", "coverage", "gaps", "tiers", "export", "smoke"},
+    "permits": {"permits", "osm", "areas", "risk", "coverage", "gaps", "tiers", "export", "smoke"},
     "risk": {"risk", "stats", "export", "smoke"},
 }
 

@@ -142,7 +142,7 @@ def _area(s) -> float | None:
 
 
 def _row(county, addr, above, below, struct, year, no, source, usage=None, usage_floors=None,
-         zoning=None, bldg_area=None) -> dict | None:
+         zoning=None, bldg_area=None, total_area=None, bldg_n=None) -> dict | None:
     a = parse(str(addr or ""), county=county)
     if not a.base.endswith("號") or a.county != county:
         return None
@@ -160,7 +160,15 @@ def _row(county, addr, above, below, struct, year, no, source, usage=None, usage
         "usage_floors": usage_floors,
         "zoning": (str(zoning).strip(" ,，") or None) if isinstance(zoning, str) else None,
         "bldg_area": _area(bldg_area),
+        "total_area": _area(total_area),  # 總樓地板面積 m²、棟數：只給 areas.py 用，不進 permits 表
+        "bldg_n": _int(bldg_n) or None,
     }
+
+
+def taipei_total_area(el) -> float | None:
+    """臺北使照沒有總樓地板面積欄：「建築概要」各樓層（含地下層、夾層、突出物）面積加總。"""
+    areas = [re.search(r"面積:([\d.,]+)", f.text or "") for f in el.iterfind(".//建築概要/樓層")]
+    return sum(_area(m[1]) or 0 for m in areas if m) or None
 
 
 _BUILD_PERMIT = re.compile(r"0*(\d+)建字第(\d+)號")
@@ -229,9 +237,10 @@ def taipei() -> list[dict]:
                 struct = el.findtext("構造種類")
                 usage, usage_floors = taipei_usage(el)
                 zoning, area = el.findtext("使用分區"), el.findtext(".//建築面積")
+                total, n = taipei_total_area(el), el.findtext(".//棟數")
                 for a in el.iterfind(".//地址"):
                     r = _row("臺北市", a.text, above, below, struct, year, no, "臺北市使用執照", usage, usage_floors,
-                             zoning, area)
+                             zoning, area, total, n)
                     if r:
                         out.append(r)
             el.clear()
@@ -255,6 +264,7 @@ def new_taipei() -> list[dict]:
             usage_text(use_groups(r.use_of_buildings)),
             zoning=r.land_use_zoning,
             bldg_area=r.building_area,
+            total_area=r.total_floor_area,
         )
         if x:
             out.append(x)
@@ -277,6 +287,8 @@ def hsinchu_city() -> list[dict]:
             "新竹市使用執照",
             usage_text(use_groups(r.建築物用途)),
             zoning=r.土地使用分區,
+            total_area=r.總樓地板面積,
+            bldg_n=r.棟數,
         )
         if x:
             out.append(x)
@@ -311,7 +323,7 @@ def main():
         got = f()
         print(f"  {name}：{len(got):,} 門牌列")
         rows += got
-    df = pd.DataFrame(rows)
+    df = pd.DataFrame(rows).drop(columns=["total_area", "bldg_n"])  # 面積另存 permit_area（areas.py）
     df = df[df.floors_above.fillna(0) > 0]
     con = connect(write=True)
     # 地址沒寫區（新竹市常見）：同縣市只有一個區有這個門牌號時補上

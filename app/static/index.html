@@ -211,6 +211,7 @@
   .tchart .tsum { font-size: 12.5px; line-height: 1.5; margin-bottom: 4px; }
   .tchart .tplot { margin: 6px 0 2px; }
   .tchart .tcap { margin-top: 6px; }
+  table.trades .tmain { display: block; color: var(--muted); font-size: 11px; white-space: nowrap; }
   table.trades .tnote td { padding-top: 0; padding-bottom: 7px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
   .more-trades { margin-top: 8px; }
   .more-trades .tbl-wrap { margin-top: 8px; }
@@ -1647,6 +1648,8 @@ function renderCard(r, opts = {}) {
     <dl>
       ${showRisk ? `<dt>主要用途</dt><dd>${v(r.usage)}${r.usage_source ? ` <small class="rx">（${esc(r.usage_source)}）</small>` : ""}${uflHtml(r.usage_floors)}</dd>
       ${unitRow ? `<dt>使用分區</dt><dd>${v(r.zoning)}</dd>` : ""}` : ""}
+      ${r.total_area != null ? `<dt>總樓地板面積</dt><dd>${areaTxt(r.total_area)}${r.total_area_note ? `<div class="ufl">${esc(r.total_area_note)}</div>` : ""}</dd>` : ""}
+      ${r.public_ratio != null ? `<dt>公設比</dt><dd>約 ${Math.round(r.public_ratio)}% <small class="rx">（${r.public_ratio_n > 1 ? `${esc(r.public_ratio_n)} 筆買賣的中位數` : "只有 1 筆買賣"}，不含車位）</small></dd>` : ""}
       ${showRisk || unitRow ? `<dt>資料來源</dt><dd>${v(r.source)}${r.level ? ` <small class="rx">（${esc(r.level)}）</small>` : ""}</dd>` : ""}
       ${r.t_n != null ? `<dt>實價筆數</dt><dd>${v(r.t_n)}</dd>` : ""}
       ${bldg && bldg.n_units ? `<dt>同棟門牌</dt><dd>${esc(bldg.n_units)} 個</dd>` : ""}
@@ -1991,19 +1994,22 @@ function riskHtml(r) {
 
 // ── 實價登錄成交紀錄 ──
 const M2_PER_PING = 3.305785, TRADES_SHOWN = 5;
+const areaTxt = m2 => `${Math.round(m2).toLocaleString("zh-TW")} m²（${Math.round(m2 / M2_PER_PING).toLocaleString("zh-TW")} 坪）`;
+const ping = m2 => (m2 / M2_PER_PING).toFixed(1);
 const wan = x => x == null ? "—" : Math.round(x / 1e4).toLocaleString("zh-TW");
 function tradeRows(ts, showBase) {
   return ts.map(t => {
     const extra = [showBase ? t.base : "", t.park_price > 0 ? `含車位 ${wan(t.park_price)} 萬` : t.park_unsplit ? "含車位，車位價格未拆分（每坪單價偏低）" : "", t.kind === "預售屋" ? "預售屋" : "",
                    (t.note || "").replace(/[；;\s]+$/, "")].filter(Boolean).join("；");
     return `<tr><td>${esc(t.trade_date || "—")}</td><td class="n">${t.floor != null ? `${esc(t.floor)} 樓` : "—"}</td>
+      <td class="n">${t.total_area ? `${ping(t.total_area)}${t.main_area ? `<small class="tmain">主 ${ping(t.main_area)}</small>` : ""}` : "—"}</td>
       <td class="n">${wan(t.total_price)} 萬</td>
       <td class="n">${t.unit_price ? `${(t.unit_price * M2_PER_PING / 1e4).toFixed(1)} 萬` : "—"}</td></tr>
-      ${extra ? `<tr class="tnote"><td colspan="4">${esc(extra)}</td></tr>` : ""}`;
+      ${extra ? `<tr class="tnote"><td colspan="5">${esc(extra)}</td></tr>` : ""}`;
   }).join("");
 }
 function tradesHtml(r) {
-  const head = `<thead><tr><th scope="col">成交日期</th><th scope="col" class="n">樓層</th><th scope="col" class="n">總價</th><th scope="col" class="n">每坪</th></tr></thead>`;
+  const head = `<thead><tr><th scope="col">成交日期</th><th scope="col" class="n">樓層</th><th scope="col" class="n">坪數</th><th scope="col" class="n">總價</th><th scope="col" class="n">每坪</th></tr></thead>`;
   const rest = r.trades.slice(TRADES_SHOWN);
   const showBase = new Set(r.trades.map(t => t.base)).size > 1;
   const main = r.trades_base && r.normalized && !r.normalized.endsWith(r.trades_base)
@@ -2015,7 +2021,7 @@ function tradesHtml(r) {
     <div class="tbl-wrap"><table class="trades">${head}<tbody>${tradeRows(r.trades.slice(0, TRADES_SHOWN), showBase)}</tbody></table></div>
     ${rest.length ? `<details class="more-trades fold-card"><summary>展開其餘 ${rest.length} 筆${r.trades.length >= 300 ? "（最多列 300 筆）" : ""}</summary>
       <div class="tbl-wrap"><table class="trades"><tbody>${tradeRows(rest, showBase)}</tbody></table></div></details>` : ""}
-    <div class="note">內政部實價登錄${r.county === "臺北市" ? "與臺北市實價週報" : ""}的買賣紀錄，新到舊排列，租賃不列。價格照原始申報，總價含車位、沒有調整；親友間交易、含增建等特殊情形見各筆備註。僅供參考，以<a href="https://lvr.land.moi.gov.tw/" target="_blank" rel="noopener">內政部實價登錄</a>公告為準，本站不提供估價。</div>
+    <div class="note">內政部實價登錄${r.county === "臺北市" ? "與臺北市實價週報" : ""}的買賣紀錄，新到舊排列，租賃不列。價格照原始申報，總價含車位、沒有調整；坪數為建物總面積（含公設與車位），「主」為主建物；親友間交易、含增建等特殊情形見各筆備註。僅供參考，以<a href="https://lvr.land.moi.gov.tw/" target="_blank" rel="noopener">內政部實價登錄</a>公告為準，本站不提供估價。</div>
   </div>`;
 }
 
