@@ -568,7 +568,7 @@ def _fill_from_building(r: dict, uid: str) -> None:
                 if r.get(k) is None and a.get(k) is not None:
                     r.update({c: a.get(c) for c in (k, *subs)})
     if r.get("zoning") is None or r.get("usage") is None:
-        risk = building_risk(_cur(), doors)
+        risk = building_risk(_cur(), doors, r.get("floors_above"), None if r.get("year_kind") == "圖資更新年" else r.get("year"))
         if r.get("zoning") is None and risk.get("zoning") is not None:
             r["zoning"] = risk["zoning"]
         if r.get("usage") is None and risk.get("usage") is not None:
@@ -934,8 +934,8 @@ def _merge_attrs(out: dict, attrs: dict, *, keep_permit: bool = False) -> None:
     if out.get("floors_below") is not None and (out.get("source") == "人工校正" or keep_permit):
         attrs.pop("floors_below", None)
     if keep_permit and out.get("total_area") is not None:
-        attrs.pop("total_area", None)
-        attrs.pop("total_area_note", None)
+        for k in ("total_area", "total_area_note", "floor_areas"):
+            attrs.pop(k, None)
     # 實價只有無資訊的「其他」時，不蓋掉 OSM 或建物圖已有的具體型態
     if attrs.get("btype") == "其他" and out.get("btype") and out.get("btype") != "其他":
         attrs.pop("btype", None)
@@ -955,7 +955,7 @@ def _with_risk(out: dict, *, uids: list[str] | None = None,
         min_year = out.get("year") if out.get("year_kind") in ("建照年", "竣工年（使照）", "竣工年（人工校正）") else None
         _merge_attrs(out, building_attrs(_cur(), doors, floors=out.get("floors_above"), min_year=min_year),
                      keep_permit=keep_permit)
-    risk_data = building_risk(_cur(), doors)
+    risk_data = building_risk(_cur(), doors, out.get("floors_above"), None if out.get("year_kind") == "圖資更新年" else out.get("year"))
     if note:
         # 借用附近別棟門牌時，只取位置性的災害與消防防護，不把別棟的用途、分區、鄰棟距、工廠錯套到本棟
         risk_data = {k: v for k, v in risk_data.items() if k in _LOCATION_RISK}

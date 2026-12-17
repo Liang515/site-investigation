@@ -346,6 +346,14 @@ def _rebuilt(p_floors, p_year, p_no, t_floors, t_year, *, p_exact: bool = True, 
     return pf >= tf + 2 or (pf > tf and pf >= 1.4 * tf)
 
 
+def _stale_permit(p_floors, p_year, floors, year) -> bool:
+    """使照是改建前舊建物的：樓層和採用的樓層不同，又比現在的建物早 5 年以上。面積、用途、地下樓層、構造都不套用。
+    只差樓層的不算：一張使照有好幾棟時只記最高棟的樓層，較矮的棟也適用。"""
+    if _na(p_floors) or _na(p_year) or _na(floors) or _na(year):
+        return False
+    return int(p_floors) != int(floors) and int(year) > int(p_year) + 5
+
+
 def _resolve_btype(r, floors, b_attr: bool, *, skip_trade: bool = False) -> tuple[str | None, str | None]:
     """建物型態優先序：本門牌實價（非「其他」）> 同棟實價 > 建物圖資 > OSM 明確標籤 > 本門牌「其他」。"""
     if not skip_trade and not _na(r.t_btype) and r.t_btype != "其他":
@@ -486,6 +494,9 @@ def _resolve(r, covered: set[str]) -> dict:
         notes.append("建物圖資缺樓層數" if not _na(r.bldg_uid) else "門牌存在，但無實價登錄也無法推估")
     btype, btype_source = _resolve_btype(r, floors, b_attr, skip_trade=rebuilt)
     out.update(floors_above=floors, source=src, btype=btype, btype_source=btype_source)
+    if _stale_permit(r.p_floors, r.p_year, floors, out["year"]):
+        out["floors_below"] = next((x for x in (r.c_below, r.floors_below if b_attr else None) if not _na(x)), None)
+        out["structure"] = next((x for x in (t_str, r.b_structure if b_attr else None) if not _na(x)), None)
     out.update(confidence=conf, note="；".join(notes))
     return out
 
@@ -644,16 +655,20 @@ SELECT k.i, r.ratio, r.n FROM k JOIN door_ratio r
 QUALIFY row_number() OVER (PARTITION BY k.i ORDER BY k.pri) = 1"""
 
 
+def _stale_mask(df: pd.DataFrame, p: pd.DataFrame) -> pd.Series:
+    """各列的使照（p：p_floors、p_year，索引同 df）是不是改建前的（見 _stale_permit）。"""
+    import pandas as pd
+
+    none = pd.Series(index=df.index, dtype=object)
+    vals = [t.get(c, none).reindex(df.index) for t, c in ((p, "p_floors"), (p, "p_year"), (df, "floors_above"), (df, "year"))]
+    return pd.Series([_stale_permit(*x) for x in zip(*vals)], index=df.index, dtype=bool)
+
+
 def _add_areas(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> pd.DataFrame:
     """使照的總樓地板面積與實價登錄算出的公設比（areas.py）；部署檔還沒有這兩張表時留空。"""
     import pandas as pd
 
-    # 使照樓層和採用的樓層不同、又比建物早 5 年以上：改建前的舊使照，面積不是現在這棟的。
-    # 只差樓層的不擋：一張使照有好幾棟時只記最高棟的樓層，較矮的棟也要看得到面積
-    num = {c: pd.to_numeric(df[c]) if c in df else pd.Series(float("nan"), index=df.index)
-           for c in ("p_floors", "p_year", "floors_above", "year")}
-    stale = ((num["p_floors"] != num["floors_above"]) & num["p_floors"].notna() & num["floors_above"].notna()
-             & (num["year"] > num["p_year"] + 5)).fillna(False).astype(bool)
+    stale = _stale_mask(df, df)
     keys = pd.DataFrame({"i": df.index, "county": df.county, "town": df.town,
                          "base": df.base_q if "base_q" in df else df.base, "base_main": df.base_main,
                          "p_no": df.p_no.where(df.town.notna() & ~stale),  # 多個行政區都有此門牌時不知道是哪一張
@@ -678,7 +693,8 @@ WITH k AS (
     SELECT i, county, town, base AS b, 0 AS pri FROM rk
     UNION ALL SELECT i, county, town, base_main, 1 FROM rk WHERE base_main <> base
 )
-SELECT k.i, p.usage AS p_usage, p.usage_floors AS p_usage_floors, p.zoning AS p_zoning FROM k
+SELECT k.i, p.usage AS p_usage, p.usage_floors AS p_usage_floors, p.zoning AS p_zoning,
+       p.floors_above AS p_floors, p.year AS p_year FROM k
 JOIN permits p ON p.county = k.county AND p.town = k.town AND p.base = k.b
 WHERE (p.usage IS NOT NULL OR p.zoning IS NOT NULL) AND NOT p.small
 QUALIFY row_number() OVER (PARTITION BY k.i ORDER BY k.pri, (p.usage IS NULL), p.year DESC) = 1"""
@@ -686,8 +702,10 @@ QUALIFY row_number() OVER (PARTITION BY k.i ORDER BY k.pri, (p.usage IS NULL), p
 
 def _add_usage(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> pd.DataFrame:
     """使用性質：使用執照核准用途（臺北逐層、新北、新竹市）優先，其次實價登錄的主要用途眾數。
-    使照是整棟的核准用途（可分到每一層），實價只看得到成交那幾戶。"""
-    p = _optional(con, _PERMIT_USE_SQL, ["i", "p_usage", "p_usage_floors", "p_zoning"]).set_index("i")
+    使照是整棟的核准用途（可分到每一層），實價只看得到成交那幾戶。
+    改建前的舊使照不採用用途；使用分區屬於土地，實價沒有時仍可參考。"""
+    p = _optional(con, _PERMIT_USE_SQL, ["i", "p_usage", "p_usage_floors", "p_zoning", "p_floors", "p_year"]).set_index("i")
+    stale = _stale_mask(df, p)
     for c in ("usage", "zoning"):
         if c not in df:
             df[c] = None
@@ -695,13 +713,13 @@ def _add_usage(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> pd.DataFrame
     df.loc[df.usage.notna(), "usage_source"] = "實價登錄"
     df["usage_floors"] = None
     if len(p):
-        u_idx = df.index[df.index.isin(p.index[p.p_usage.notna()])]
+        u_idx = df.index[df.index.isin(p.index[p.p_usage.notna()]) & ~stale]
         if len(u_idx):
             rows = p.loc[u_idx]
             df.loc[u_idx, "usage"] = rows.p_usage.to_numpy()
             df.loc[u_idx, "usage_floors"] = rows.p_usage_floors.to_numpy()
             df.loc[u_idx, "usage_source"] = "使用執照"
-        z_idx = df.index[df.index.isin(p.index[p.p_zoning.notna()])]
+        z_idx = df.index[df.index.isin(p.index[p.p_zoning.notna()]) & ~(stale & df.zoning.notna())]
         if len(z_idx):
             df.loc[z_idx, "zoning"] = p.loc[z_idx, "p_zoning"].to_numpy()
     return df
@@ -945,6 +963,8 @@ def building_attrs(con: duckdb.DuckDBPyConnection, doors, floors: int | None = N
     if stale_trade:
         for k in ("structure", "btype", "btype_source", "year", "year_kind"):
             out.pop(k, None)
+    if p and _stale_permit(_clean_val(p[3]), _clean_val(p[1]), floors, t_year if has_fit else min_year):
+        p = None
     if p:
         structure, year, below = (_clean_val(x) for x in p[:3])
         if structure is not None:
@@ -961,8 +981,9 @@ def building_attrs(con: duckdb.DuckDBPyConnection, doors, floors: int | None = N
     return out
 
 
-def building_risk(con: duckdb.DuckDBPyConnection, doors) -> dict:
-    """一棟建物的建物風險資訊（doors：棟內門牌 county, town, base, lon）。沒有門牌就回空 dict。純 Python 免載入 pandas。"""
+def building_risk(con: duckdb.DuckDBPyConnection, doors, floors: int | None = None, year: int | None = None) -> dict:
+    """一棟建物的建物風險資訊（doors：棟內門牌 county, town, base, lon）。沒有門牌就回空 dict。純 Python 免載入 pandas。
+    floors、year：本棟樓層與年份，用來排除改建前舊使照的用途。"""
     rows = _door_rows(doors)
     if not rows:
         return {}
@@ -1007,19 +1028,20 @@ def building_risk(con: duckdb.DuckDBPyConnection, doors) -> dict:
             rec["zoning_source"] = "實價登錄"
     try:
         prows = con.execute(f"""{rk_cte}
-            SELECT rk.i, p.usage, p.usage_floors, p.zoning FROM rk
+            SELECT rk.i, p.usage, p.usage_floors, p.zoning, p.floors_above, p.year FROM rk
             JOIN permits p ON p.county = rk.county AND p.town = rk.town AND p.base = rk.base
             WHERE (p.usage IS NOT NULL OR p.zoning IS NOT NULL) AND NOT p.small
             QUALIFY row_number() OVER (PARTITION BY rk.i ORDER BY rk.pri, (p.usage IS NULL), p.year DESC) = 1""",
             [idxs, cs, ts, bs]).fetchall()
     except duckdb.CatalogException:
         prows = []
-    for i, p_usage, p_uf, p_zoning in prows:
-        if _clean_val(p_usage) is not None:
+    for i, p_usage, p_uf, p_zoning, p_floors, p_year in prows:
+        stale = _stale_permit(_clean_val(p_floors), _clean_val(p_year), floors, year)
+        if _clean_val(p_usage) is not None and not stale:
             recs[i]["usage"] = _clean_val(p_usage)
             recs[i]["usage_floors"] = _clean_val(p_uf)
             recs[i]["usage_source"] = "使用執照"
-        if _clean_val(p_zoning) is not None:
+        if _clean_val(p_zoning) is not None and not (stale and recs[i].get("zoning") is not None):
             recs[i]["zoning"] = _clean_val(p_zoning)
             recs[i]["zoning_source"] = "使用執照"
     if cov is not None:

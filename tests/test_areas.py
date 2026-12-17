@@ -192,3 +192,34 @@ def test_to_trades_areas_are_square_metres():
 def test_autodeploy_rebuilds_areas():
     assert autodeploy.rebuild_steps(["sitefloor/trades.py"]) == ["trades", "areas", "export"]
     assert autodeploy.rebuild_steps(["sitefloor/areas.py", "sitefloor/permits.py"]) == ["areas", "export"]
+
+
+@pytest.mark.parametrize(("p_year", "stale"), [(2002, True), (2016, False)])
+def test_permit_before_rebuild_is_ignored(p_year, stale):
+    """改建前的舊使照：用途、地下樓層、構造不套到新大樓；查地址和點建物一致。樓層不同但年份相近的（同照較矮棟）照用。"""
+    from sitefloor.lookup import building_attrs, building_risk
+
+    con = _con()
+    con.execute("INSERT INTO addresses (county, town, base, \"full\") VALUES ('臺中市', '西區', '甲路1號', '甲路1號')")
+    con.execute("""CREATE TABLE permits AS SELECT '臺中市' AS county, '西區' AS town, '甲路1號' AS base, 7::SMALLINT AS floors_above,
+                   1::SMALLINT AS floors_below, '磚造' AS structure, ?::SMALLINT AS year, 'X1' AS permit_no, '測試' AS source,
+                   '旅館' AS usage, '1–7F 旅館' AS usage_floors, '商業區' AS zoning, 100.0 AS bldg_area, false AS small""", [p_year])
+    _trade(con, 70, 100, floors=14)
+    con.execute("UPDATE trades SET built_year = 2019")
+    con.execute(derive.SQL)
+    keys = ("floors_below", "structure", "usage", "usage_floors")
+    want = (None,) * 4 if stale else (1, "磚造", "旅館", "1–7F 旅館")
+    r = lookup(con, "臺中市西區甲路1號")
+    assert tuple(r[k] for k in keys) == want
+    assert r["zoning"] == "商業區"  # 分區屬於土地：沒有別的資料時保留
+    doors = [("臺中市", "西區", "甲路1號", 120.6)]
+    b = building_attrs(con, doors, floors=14) | building_risk(con, doors, 14, 2019)
+    assert tuple(b.get(k) for k in keys) == want
+
+
+def test_merge_attrs_keeps_own_permit_floor_areas():
+    from app.server import _merge_attrs
+
+    out = {"total_area": 1300, "total_area_note": "A", "floor_areas": "1F 100 m²"}
+    _merge_attrs(out, {"total_area": 50, "total_area_note": "B", "floor_areas": "1F 5 m²"}, keep_permit=True)
+    assert out == {"total_area": 1300, "total_area_note": "A", "floor_areas": "1F 100 m²"}

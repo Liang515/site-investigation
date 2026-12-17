@@ -562,7 +562,7 @@ def test_lookup_fills_year_zoning_from_same_building(monkeypatch):
     doors = [("臺中市", "西屯區", "某路1號", 120.6), ("臺中市", "西屯區", "某路3號", 120.6)]
     monkeypatch.setattr(server, "_building_doors", lambda uid, lon, lat: (doors, None))
     monkeypatch.setattr(server, "building_attrs", lambda cur, d, floors=None: {"year": 2010, "year_kind": "建築完成年"})
-    monkeypatch.setattr(server, "building_risk", lambda cur, d: {
+    monkeypatch.setattr(server, "building_risk", lambda cur, d, *_: {
         "zoning": "商業區", "usage": "辦公用", "usage_floors": None, "usage_source": "實價登錄"})
     monkeypatch.setattr(server, "_cur", lambda: None)
 
@@ -591,7 +591,7 @@ def test_lookup_fill_falls_back_to_city_outline(monkeypatch):
     by_uid = {"osm:1": doors[:1], "tc:1": doors}
     monkeypatch.setattr(server, "_building_doors", lambda uid, lon, lat: (by_uid[uid], None))
     monkeypatch.setattr(server, "building_attrs", lambda cur, d, floors=None: {"year": 2015, "year_kind": "建築完成年"})
-    monkeypatch.setattr(server, "building_risk", lambda cur, d: {
+    monkeypatch.setattr(server, "building_risk", lambda cur, d, *_: {
         "zoning": "商業區", "usage": "辦公室", "usage_floors": None, "usage_source": "實價登錄"})
     monkeypatch.setattr(server, "_cur", lambda: None)
 
