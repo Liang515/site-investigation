@@ -17,7 +17,13 @@ if TYPE_CHECKING:
 
 from sitefloor import areas, business, firecode, landmarks, names, stats
 from sitefloor.address import parse
-from sitefloor.derive import BTYPE_UNIT_SKIP, DOOR_RE, NEAR_GRID, btype_mode_sql
+from sitefloor.derive import (
+    BTYPE_UNIT_SKIP,
+    DOOR_RE,
+    NEAR_GRID,
+    btype_mode_sql,
+    btype_order_sql,
+)
 from sitefloor.models import MODEL_FLOORS, MODELS
 
 LEVEL_NAME = {1: "完整地址（含樓層）", 2: "門牌號", 3: "主號推估"}
@@ -58,6 +64,14 @@ FROM pick JOIN amb USING (idx)
 LEFT JOIN buildings b ON b.uid = pick.bldg_uid
 """
 
+def latest_mode(col: str) -> str:
+    """眾數；筆數相同時取最近一筆成交的（mode() 平手取最先讀到的，不排序的話每次結果不同）。"""
+    return f"mode({col} ORDER BY trade_date DESC NULLS LAST, {col})"
+
+
+# 構造、型態、年份優先只看總樓層相符的成交：原址改建的門牌也有舊屋的成交紀錄
+_FIT = "total_floors = fl.fl_floors"
+_BTYPE_MODE = f"mode(btype {btype_order_sql()})"
 _TRADE_SQL = f"""
 WITH m AS (
     SELECT q.idx, 2 AS tlvl, t.* FROM q JOIN trades t ON t.base = q.base AND {_TMATCH}
@@ -77,9 +91,10 @@ SELECT idx, min(tlvl) AS tlvl, count(*) AS t_n,
        count(DISTINCT county || '/' || coalesce(town, '')) FILTER (WHERE town IS NOT NULL) AS t_ntown,
        any_value(fl.fl_floors) AS t_floors,
        count(DISTINCT total_floors) AS t_nfloors,
-       mode(structure) AS t_structure,
-       coalesce(mode(btype) FILTER (WHERE btype IS NOT NULL AND btype <> '其他'), mode(btype)) AS t_btype,
-       coalesce(mode(built_year) FILTER (WHERE total_floors = fl.fl_floors), max(built_year)) AS t_year,
+       coalesce({latest_mode("structure")} FILTER (WHERE {_FIT}), {latest_mode("structure")}) AS t_structure,
+       coalesce({_BTYPE_MODE} FILTER (WHERE {_FIT} AND btype <> '其他'),
+                {_BTYPE_MODE} FILTER (WHERE btype <> '其他'), {_BTYPE_MODE}) AS t_btype,
+       coalesce({latest_mode("built_year")} FILTER (WHERE {_FIT}), max(built_year)) AS t_year,
        max(trade_date) AS t_last,
        any_value(county) AS t_county, any_value(town) AS t_town,
        string_agg(DISTINCT source, '、') AS t_source
@@ -911,16 +926,17 @@ def building_attrs(con: duckdb.DuckDBPyConnection, doors, floors: int | None = N
     has_fit = False
     try:
         t = con.execute(f"""{keys},
-            m AS (SELECT k.county, k.town, k.orig, k.pri, t.structure, t.btype, t.built_year, t.total_floors,
+            m AS (SELECT k.county, k.town, k.orig, k.pri, t.structure, t.btype, t.built_year, t.total_floors, t.trade_date,
                          coalesce(t.total_floors = ?::INTEGER, false) AS fit
                   FROM k JOIN trades t ON t.county = k.county AND t.base = k.base
                    AND (k.town = '' OR t.town IS NULL OR t.town = k.town)),
             best AS (SELECT * FROM m QUALIFY pri = min(pri) OVER (PARTITION BY county, town, orig)),
             sel AS (SELECT * FROM best WHERE fit OR NOT EXISTS (SELECT 1 FROM best WHERE fit))
-            SELECT mode(structure),
-                   {btype_mode_sql("btype")},
-                   mode(built_year),
-                   mode(total_floors),
+            SELECT {latest_mode("structure")},
+                   {btype_mode_sql("btype", btype_order_sql())},
+                   {latest_mode("built_year")},
+                   -- 樓層和年份要來自同一批成交：改建後只登記樓層、沒有年份的成交，不能和舊屋的年份湊在一起
+                   coalesce({latest_mode("total_floors")} FILTER (WHERE built_year IS NOT NULL), {latest_mode("total_floors")}),
                    coalesce(bool_or(fit), false)
             FROM sel""", [*args, floors]).fetchone()
     except duckdb.CatalogException:
@@ -1068,7 +1084,7 @@ def building_risk(con: duckdb.DuckDBPyConnection, doors, floors: int | None = No
     out["usage"] = _mode([rec["usage"] for rec in use_src if rec.get("usage") is not None])
     pick = [rec for rec in use_src if out["usage"] is not None and rec.get("usage") == out["usage"]]
     out["usage_source"] = pick[0]["usage_source"] if pick else None
-    out["usage_floors"] = next((rec["usage_floors"] for rec in pick if rec.get("usage_floors") is not None), None)
+    out["usage_floors"] = _mode([rec["usage_floors"] for rec in pick if rec.get("usage_floors") is not None])
     zon_src = [rec for rec in recs if rec.get("zoning_source") == "使用執照"] or recs
     out["zoning"] = _mode([rec["zoning"] for rec in zon_src if rec.get("zoning") is not None])
     fs = [(float(rec["fire_station_m"]), rec.get("fire_station")) for rec in recs if rec.get("fire_station_m") is not None]

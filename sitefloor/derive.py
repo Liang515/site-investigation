@@ -25,9 +25,16 @@ BTYPE_UNIT_SKIP = ("其他", "店面(店鋪)", "套房(1房1廳1衛)")
 _BTYPE_UNIT_SKIP_SQL = ", ".join(f"'{x}'" for x in BTYPE_UNIT_SKIP)
 
 
-def btype_mode_sql(col: str = "btype") -> str:
-    return (f"coalesce(mode({col}) FILTER (WHERE {col} NOT IN ({_BTYPE_UNIT_SKIP_SQL})), "
-            f"mode({col}) FILTER (WHERE {col} <> '其他'), mode({col}))")
+def btype_order_sql(col: str = "btype") -> str:
+    """型態眾數平手時：先取描述整棟的型態（不取店面、套房這類單戶型態），再取最近一筆成交的。"""
+    return f"ORDER BY ({col} IN ({_BTYPE_UNIT_SKIP_SQL})), trade_date DESC NULLS LAST, {col}"
+
+
+def btype_mode_sql(col: str = "btype", order: str = "") -> str:
+    """order：平手時的取法（見 btype_order_sql）；沒給時平手不固定。"""
+    m = f"mode({col} {order})"
+    return (f"coalesce({m} FILTER (WHERE {col} NOT IN ({_BTYPE_UNIT_SKIP_SQL})), "
+            f"{m} FILTER (WHERE {col} <> '其他'), {m})")
 
 
 # 同棟推估（scripts/validate_phase1.py 留一驗證時用拿掉樣本的 door_trade 重算）

@@ -308,3 +308,44 @@ def test_building_attrs_ignores_stale_trades_on_rebuilt():
     # 還沒發使照、只有建照套繪圖（min_year=2019）：也不被 1973 年 6 層舊實價覆蓋
     con.execute("DELETE FROM permits")
     assert building_attrs(con, doors, floors=31, min_year=2019) == {}
+
+
+def test_trade_attrs_prefer_matching_floors_then_latest():
+    """原址改建：舊屋與新大樓成交筆數相同時，構造、型態、年份取新大樓的；同樓層平手取最近一筆成交，結果固定。"""
+    import duckdb
+
+    from sitefloor import derive
+    from sitefloor.db import SCHEMA
+    from sitefloor.lookup import building_attrs, lookup
+
+    con = duckdb.connect()
+    con.execute(SCHEMA)
+    con.execute("INSERT INTO addresses (county, town, base, \"full\") VALUES ('臺中市', '西區', '甲路1號', '甲路1號')")
+    rows = [(2, "加強磚造", "透天厝", None, "2013-01-01")] * 4 + [
+        (17, "RC 鋼筋混凝土", "辦公商業大樓", 2022, "2023-05-01"), (17, "SRC 鋼骨鋼筋混凝土", "住宅大樓(11層含以上有電梯)", 2023, "2024-05-01")]
+    for i, (f, st, bt, y, d) in enumerate(rows):
+        con.execute("""INSERT INTO trades (county, town, base, total_floors, structure, btype, built_year, trade_date, floor, kind, source)
+                       VALUES ('臺中市', '西區', '甲路1號', ?, ?, ?, ?, ?, ?, '買賣', '實價登錄')""", [f, st, bt, y, d, i])
+    con.execute("DELETE FROM trades WHERE total_floors = 2 AND floor < 2")  # 2 筆對 2 筆
+    con.execute(derive.SQL)
+    want = ("SRC 鋼骨鋼筋混凝土", "住宅大樓(11層含以上有電梯)", 2023)
+    for _ in range(5):
+        r = lookup(con, "臺中市西區甲路1號")
+        assert (r["floors_above"], r["structure"], r["btype"], r["year"]) == (17, *want)
+        b = building_attrs(con, [("臺中市", "西區", "甲路1號", 120.6)], floors=17)
+        assert (b["structure"], b["btype"], b["year"]) == want
+
+
+def test_building_attrs_ignores_old_house_when_new_trades_lack_year():
+    """舊屋成交有年份、新大樓成交只有樓層（筆數相同）：不能把兩批湊在一起，當成新大樓是舊屋那年蓋的。"""
+    import duckdb
+
+    from sitefloor.db import SCHEMA
+    from sitefloor.lookup import building_attrs
+
+    con = duckdb.connect()
+    con.execute(SCHEMA)
+    con.execute("""INSERT INTO trades (county, town, base, total_floors, structure, built_year, trade_date, kind) VALUES
+                   ('臺北市', '某區', '某路1號', 4, 'RC 鋼筋混凝土', 1972, '2023-12-28', '買賣'),
+                   ('臺北市', '某區', '某路1號', 12, NULL, NULL, '2026-09-19', '預售屋')""")
+    assert building_attrs(con, [("臺北市", "某區", "某路1號", 121.5)], floors=11, min_year=2004) == {}

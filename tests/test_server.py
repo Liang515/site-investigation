@@ -261,14 +261,14 @@ def test_osm_building_attrs_from_door_trades(monkeypatch):
     con.execute("CREATE TABLE door_osm (osm_uid VARCHAR, county VARCHAR, town VARCHAR, base VARCHAR)")
     con.execute("CREATE TABLE addresses (county VARCHAR, town VARCHAR, base VARCHAR, lon DOUBLE, lat DOUBLE, bldg_uid VARCHAR)")
     con.execute("""CREATE TABLE trades (county VARCHAR, town VARCHAR, base VARCHAR, structure VARCHAR, btype VARCHAR,
-                   built_year SMALLINT, kind VARCHAR, total_floors SMALLINT)""")
+                   built_year SMALLINT, kind VARCHAR, total_floors SMALLINT, trade_date DATE)""")
     con.execute("""CREATE TABLE permits (county VARCHAR, town VARCHAR, base VARCHAR, floors_below SMALLINT,
                    structure VARCHAR, year SMALLINT, usage VARCHAR, usage_floors VARCHAR, zoning VARCHAR,
                    small BOOLEAN, floors_above SMALLINT)""")
     con.execute("INSERT INTO osm_meta VALUES ('osm:1', '陶朱隱園', 'yes', NULL, 21, NULL, 121.5, 121.5, 25, 25, NULL, NULL)")
     con.execute("""INSERT INTO door_osm VALUES
         ('osm:1', '臺北市', '信義區', '松高路66號'), ('osm:1', '臺北市', '信義區', '松高路68號')""")
-    con.execute("""INSERT INTO trades VALUES
+    con.execute("""INSERT INTO trades (county, town, base, structure, btype, built_year, kind, total_floors) VALUES
         ('臺北市', '信義區', '松高路66號', '鋼骨／鋼構', '住宅大樓(11層含以上有電梯)', 2018, '買賣', 21),
         ('臺北市', '信義區', '松高路68號', '鋼骨／鋼構', '住宅大樓(11層含以上有電梯)', 2018, '買賣', 21),
         ('臺北市', '信義區', '松高路68號', NULL, '其他', NULL, '買賣', NULL)""")
@@ -289,8 +289,8 @@ def test_osm_building_attrs_prefer_trades_matching_floors():
     from sitefloor.lookup import building_attrs
     con = duckdb.connect()
     con.execute("""CREATE TABLE trades (county VARCHAR, town VARCHAR, base VARCHAR, structure VARCHAR, btype VARCHAR,
-                   built_year SMALLINT, kind VARCHAR, total_floors SMALLINT)""")
-    con.execute("""INSERT INTO trades VALUES
+                   built_year SMALLINT, kind VARCHAR, total_floors SMALLINT, trade_date DATE)""")
+    con.execute("""INSERT INTO trades (county, town, base, structure, btype, built_year, kind, total_floors) VALUES
         ('臺北市', '信義區', '仁愛路四段520之1號', '鋼筋混凝土造', '住宅大樓(11層含以上有電梯)', 1980, '買賣', 12),
         ('臺北市', '信義區', '基隆路一段350號', '鋼筋混凝土造', '公寓(5樓含以下無電梯)', 1973, '買賣', 6),
         ('臺北市', '信義區', '基隆路一段350號', '鋼筋混凝土造', '公寓(5樓含以下無電梯)', 1973, '買賣', 6),
@@ -308,8 +308,8 @@ def test_building_attrs_btype_skips_unit_categories():
     from sitefloor.lookup import building_attrs
     con = duckdb.connect()
     con.execute("""CREATE TABLE trades (county VARCHAR, town VARCHAR, base VARCHAR, structure VARCHAR, btype VARCHAR,
-                   built_year SMALLINT, kind VARCHAR, total_floors SMALLINT)""")
-    con.execute("""INSERT INTO trades VALUES
+                   built_year SMALLINT, kind VARCHAR, total_floors SMALLINT, trade_date DATE)""")
+    con.execute("""INSERT INTO trades (county, town, base, structure, btype, built_year, kind, total_floors) VALUES
         ('臺中市', '南屯區', '南順五街1號', 'RC', '店面(店鋪)', 2012, '買賣', 12),
         ('臺中市', '南屯區', '南順五街3號', 'RC', '店面(店鋪)', 2012, '買賣', 12),
         ('臺中市', '南屯區', '南順五街5號', 'RC', '住宅大樓(11層含以上有電梯)', 2012, '買賣', 12)""")
@@ -382,7 +382,7 @@ def test_subdoor_fallback_and_borrowed_door_isolation(monkeypatch):
     con.execute("CREATE TABLE door_osm (osm_uid VARCHAR, county VARCHAR, town VARCHAR, base VARCHAR)")
     con.execute("CREATE TABLE addresses (county VARCHAR, town VARCHAR, base VARCHAR, lon DOUBLE, lat DOUBLE, bldg_uid VARCHAR)")
     con.execute("""CREATE TABLE trades (county VARCHAR, town VARCHAR, base VARCHAR, structure VARCHAR, btype VARCHAR,
-                   built_year SMALLINT, kind VARCHAR, total_floors SMALLINT)""")
+                   built_year SMALLINT, kind VARCHAR, total_floors SMALLINT, trade_date DATE)""")
     con.execute("""CREATE TABLE permits (county VARCHAR, town VARCHAR, base VARCHAR, floors_below SMALLINT,
                    structure VARCHAR, year SMALLINT, usage VARCHAR, usage_floors VARCHAR, zoning VARCHAR,
                    small BOOLEAN, floors_above SMALLINT)""")
@@ -394,7 +394,7 @@ def test_subdoor_fallback_and_borrowed_door_isolation(monkeypatch):
     con.execute("INSERT INTO osm_meta VALUES ('osm:sub', '測試社區', 'apartments', 12, 12, NULL, 121.5, 121.5, 25.0, 25.0, NULL, NULL)")
     con.execute("INSERT INTO osm_parts VALUES ('osm:part1', 'osm:sub', 4)")
     con.execute("INSERT INTO door_osm VALUES ('osm:sub', '臺北市', '大安區', '測試路10之1號')")
-    con.execute("""INSERT INTO trades VALUES
+    con.execute("""INSERT INTO trades (county, town, base, structure, btype, built_year, kind, total_floors) VALUES
         ('臺北市', '大安區', '測試路10號', 'RC 鋼筋混凝土', '其他', 2015, '買賣', NULL),
         ('臺北市', '大安區', '測試路10號', 'RC 鋼筋混凝土', '其他', 2015, '買賣', NULL),
         ('臺北市', '大安區', '測試路10號', 'RC 鋼筋混凝土', '住宅大樓(11層含以上有電梯)', 2015, '買賣', NULL)""")
@@ -427,7 +427,7 @@ def test_subdoor_fallback_and_borrowed_door_isolation(monkeypatch):
         # 實價只有「其他」時，不蓋掉 OSM 已有的具體型態
         con.execute("INSERT INTO osm_meta VALUES ('osm:oth', '測試校舍', 'school', 5, NULL, NULL, 121.5, 121.5, 25.0, 25.0, NULL, NULL)")
         con.execute("INSERT INTO door_osm VALUES ('osm:oth', '臺北市', '大安區', '測試路99號')")
-        con.execute("INSERT INTO trades VALUES ('臺北市', '大安區', '測試路99號', 'RC 鋼筋混凝土', '其他', 2010, '買賣', 5)")
+        con.execute("INSERT INTO trades (county, town, base, structure, btype, built_year, kind, total_floors) VALUES ('臺北市', '大安區', '測試路99號', 'RC 鋼筋混凝土', '其他', 2010, '買賣', 5)")
         oth = server._osm_building("osm:oth")
         assert oth["btype"] == "學校" and oth["btype_source"] == "OSM"
     finally:
