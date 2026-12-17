@@ -546,7 +546,10 @@ def _fill_from_building(r: dict, uid: str) -> None:
     OSM 外框只對到這個門牌時，改用門牌所在的市府外框（bldg_uid）的門牌。
     臺中建物圖的「圖資更新年」不是屋齡，同棟有建築完成年時改用同棟的。"""
     weak_year = r.get("year_kind") == "圖資更新年"
-    need_area = r.get("total_area") is None and r.get("county") in PERMIT_COUNTIES
+    # 樓層未知時分不出棟內哪張使照、哪些成交是這棟的，不補面積；透天、農舍沒有公設比，不為它多查
+    need_ratio = r.get("public_ratio") is None and not re.search("透天|農舍", r.get("btype") or "")
+    need_area = r.get("floors_above") is not None and (
+        need_ratio or (r.get("total_area") is None and r.get("county") in PERMIT_COUNTIES))
     if not weak_year and not need_area and all(r.get(k) is not None for k in ("year", "zoning", "usage")):
         return
     doors, note = _building_doors(uid, r.get("lon"), r.get("lat"))
@@ -556,17 +559,14 @@ def _fill_from_building(r: dict, uid: str) -> None:
     if note or len(doors) < 2:
         return
     need_year = r.get("year") is None or weak_year
-    # 樓層未知時分不出棟內哪張使照、哪些成交是這棟的，不補面積
-    need_area = r.get("floors_above") is not None and (need_area or r.get("public_ratio") is None)
     if need_year or need_area:
         a = building_attrs(_cur(), doors, floors=r.get("floors_above"))  # 只取總樓層和本門牌相同的實價
         if need_year and a.get("year") is not None:
             r["year"], r["year_kind"] = a["year"], f"{a.get('year_kind') or '年份'}（同棟）"
         if need_area:
-            for k in ("total_area", "public_ratio"):
-                sub = "total_area_note" if k == "total_area" else "public_ratio_n"
+            for k, *subs in (("total_area", "total_area_note", "floor_areas"), ("public_ratio", "public_ratio_n")):
                 if r.get(k) is None and a.get(k) is not None:
-                    r[k], r[sub] = a[k], a[sub]
+                    r.update({c: a.get(c) for c in (k, *subs)})
     if r.get("zoning") is None or r.get("usage") is None:
         risk = building_risk(_cur(), doors)
         if r.get("zoning") is None and risk.get("zoning") is not None:
@@ -1249,7 +1249,7 @@ def _building(uid: str, risk: bool = True) -> dict:
         out["floors_above"] = None
         if risk:
             out = _with_risk(out, uids=uids)
-            for k in ("total_area", "total_area_note"):  # 整張使照的合計，不是這塊小外框的
+            for k in ("total_area", "total_area_note", "floor_areas"):  # 整張使照的合計，不是這塊小外框的
                 out.pop(k, None)
         return out
     if out.get("floors_above") is None:

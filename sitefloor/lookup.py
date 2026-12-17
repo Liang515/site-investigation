@@ -266,6 +266,7 @@ COLUMNS = {
     "t_n": "實價筆數", "lon": "經度", "lat": "緯度",
     # 面積（sitefloor/areas.py）
     "total_area": "總樓地板面積（m²，使照）", "total_area_note": "總樓地板面積說明",
+    "floor_areas": "各樓層面積（使照，臺北）",
     "public_ratio": "公設比（%，買賣中位數）", "public_ratio_n": "公設比筆數",
     # 建物風險資訊（sitefloor/risk.py）
     "usage": "主要用途", "usage_floors": "各樓層用途", "usage_source": "用途來源", "zoning": "使用分區",
@@ -632,7 +633,7 @@ def lookup_many(
 
 
 # 總樓地板面積：和樓層用同一張使照；公設比：門牌自己的買賣（之號沒有時退回主號），總樓層要和查到的樓層相同
-_AREA_SQL = """SELECT k.i, p.total_area, p.bldg_n FROM ak k JOIN permit_area p ON p.permit_no = k.p_no AND p.county = k.county"""
+_AREA_SQL = """SELECT k.i, p.* EXCLUDE (county, permit_no) FROM ak k JOIN permit_area p ON p.permit_no = k.p_no AND p.county = k.county"""
 _RATIO_SQL = """
 WITH k AS (
     SELECT i, county, town, base AS b, floors, 0 AS pri FROM ak
@@ -647,18 +648,25 @@ def _add_areas(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> pd.DataFrame
     """使照的總樓地板面積與實價登錄算出的公設比（areas.py）；部署檔還沒有這兩張表時留空。"""
     import pandas as pd
 
+    # 使照樓層和採用的樓層不同、又比建物早 5 年以上：改建前的舊使照，面積不是現在這棟的。
+    # 只差樓層的不擋：一張使照有好幾棟時只記最高棟的樓層，較矮的棟也要看得到面積
+    num = {c: pd.to_numeric(df[c]) if c in df else pd.Series(float("nan"), index=df.index)
+           for c in ("p_floors", "p_year", "floors_above", "year")}
+    stale = ((num["p_floors"] != num["floors_above"]) & num["p_floors"].notna() & num["floors_above"].notna()
+             & (num["year"] > num["p_year"] + 5)).fillna(False).astype(bool)
     keys = pd.DataFrame({"i": df.index, "county": df.county, "town": df.town,
                          "base": df.base_q if "base_q" in df else df.base, "base_main": df.base_main,
-                         "p_no": df.p_no.where(df.town.notna()),  # 多個行政區都有此門牌時不知道是哪一張
+                         "p_no": df.p_no.where(df.town.notna() & ~stale),  # 多個行政區都有此門牌時不知道是哪一張
                          "floors": pd.to_numeric(df.floors_above)})
     con.register("ak", keys.astype({c: "string" for c in ("county", "town", "base", "base_main", "p_no")}))
-    area = _optional(con, _AREA_SQL, ["i", "total_area", "bldg_n"])
+    area = _optional(con, _AREA_SQL, ["i", "total_area", "bldg_n", "floor_areas"])
     ratio = _optional(con, _RATIO_SQL, ["i", "ratio", "n"])
     con.unregister("ak")
-    for c in ("total_area", "total_area_note", "public_ratio", "public_ratio_n"):
+    for c in ("total_area", "total_area_note", "floor_areas", "public_ratio", "public_ratio_n"):
         df[c] = None
     for r in area.itertuples():
-        for c, v in areas.area_fields(r.total_area, None if _na(r.bldg_n) else r.bldg_n, df.at[r.i, "p_no"]).items():
+        for c, v in areas.area_fields(r.total_area, None if _na(r.bldg_n) else r.bldg_n, df.at[r.i, "p_no"],
+                                      getattr(r, "floor_areas", None)).items():
             df.at[r.i, c] = v
     for r in ratio.itertuples():
         df.at[r.i, "public_ratio"], df.at[r.i, "public_ratio_n"] = round(float(r.ratio), 1), int(r.n)

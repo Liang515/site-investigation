@@ -6,13 +6,13 @@ import pytest
 
 from sitefloor import areas, autodeploy, db, derive
 from sitefloor.lookup import lookup
-from sitefloor.permits import taipei_total_area
+from sitefloor.permits import taipei_floor_areas, taipei_total_area
 from sitefloor.trades import M2_PER_PING, to_trades
 
 
-def _permit(no, total, *, base="測試路1號", floors=5, below=0, year=2010, footprint=100, n=None, county="新竹市"):
+def _permit(no, total, *, base="測試路1號", floors=5, below=0, year=2010, footprint=100, n=None, county="新竹市", floor_areas=None):
     return {"county": county, "town": "東區", "base": base, "permit_no": no, "floors_above": floors,
-            "floors_below": below, "year": year, "total_area": total, "bldg_area": footprint, "bldg_n": n}
+            "floors_below": below, "year": year, "total_area": total, "bldg_area": footprint, "bldg_n": n, "floor_areas": floor_areas}
 
 
 def _areas(*rows):
@@ -25,6 +25,28 @@ def test_taipei_total_area_sums_all_floors():
                        "<樓層>突出物1樓,面積:18㎡,用途:機械室</樓層></建築概要></Data>")
     assert taipei_total_area(el) == 1336.5
     assert taipei_total_area(ET.fromstring("<Data/>")) is None
+
+
+def _floors(*rows):
+    return taipei_floor_areas(ET.fromstring("<Data><建築概要>" + "".join(f"<樓層>{r},用途:住宅</樓層>" for r in rows) + "</建築概要></Data>"))
+
+
+def test_taipei_floor_areas_merges_equal_floors():
+    got = _floors("地上3樓,面積:121㎡", "地下1樓,面積:1,210㎡", "地上2樓,面積:121㎡", "騎樓,面積:12.1㎡", "地上1樓,面積:100㎡",
+                  "地上1樓,面積:21㎡", "地上5樓,面積:121㎡", "地上5樓夾層,面積:24.2㎡", "突出物1樓,面積:0㎡")
+    assert got == ("B1 1,210 m²（366 坪）；騎樓 12 m²（4 坪）；1–3F 每層 121 m²（37 坪）；5F 121 m²（37 坪）；"
+                   "地上5樓夾層 24 m²（7 坪）")
+    assert taipei_floor_areas(ET.fromstring("<Data/>")) is None
+
+
+def test_taipei_floor_areas_labels_buildings():
+    got = _floors("****-地下1樓,面積:121㎡", "A-地上1樓,面積:121㎡", "A,B-突出物1樓,面積:121㎡", "甲棟-地上1樓,面積:121㎡")
+    assert [x.rsplit(" 121", 1)[0] for x in got.split("；")] == ["共用 B1", "A棟 1F", "A,B 屋突1F", "甲棟 1F"]
+
+
+def test_permit_areas_drops_tiny_area_without_footprint():
+    assert _areas(_permit("A使1", 0.39, footprint=None, floors=4), _permit("A使2", 49, footprint=None),
+                  _permit("A使3", 50, footprint=None)) == {"A使3": 50}
 
 
 def test_permit_areas_drops_implausible_and_conflicting():
@@ -86,6 +108,48 @@ def test_building_ratio_weights_doors_of_same_height():
     doors = [("臺中市", "西區", f"甲路{i}號") for i in (1, 3, 5)]
     assert areas.building_ratio(con, doors, 12) == {"public_ratio": 30.0, "public_ratio_n": 4}
     assert areas.building_ratio(con, doors, None) == areas.building_ratio(con, doors, 20) == {}
+
+
+def test_building_ratio_falls_back_to_main_door_once():
+    con = _con()
+    for _ in range(2):
+        _trade(con, 70, 100)
+    _trade(con, 60, 100, base="甲路1號之3")  # 不是「之N號」寫法：不相干
+    _trade(con, 50, 100, base="甲路1之2號")
+    con.execute(areas.RATIO_SQL)
+    doors = [("臺中市", "西區", f"甲路1之{i}號") for i in (1, 2, 3)]
+    assert areas.building_ratio(con, doors[:1], 12) == {"public_ratio": 30.0, "public_ratio_n": 2}
+    assert areas.building_ratio(con, doors, 12) == {"public_ratio": 30.0, "public_ratio_n": 3}  # 主號 2 筆只算一次
+    assert areas.building_ratio(con, doors[:1], 4) == {}
+
+
+@pytest.mark.parametrize(("p_floors", "p_year", "shown"), [(1, 2002, False), (46, 2019, True), (14, 2002, True)])
+def test_lookup_skips_area_of_permit_before_rebuild(p_floors, p_year, shown):
+    con = _con()
+    con.execute("""CREATE TABLE permits AS SELECT '臺中市' AS county, '西區' AS town, '甲路1號' AS base, ?::SMALLINT AS floors_above,
+                   1::SMALLINT AS floors_below, NULL::VARCHAR AS structure, ?::SMALLINT AS year, 'X1' AS permit_no, '測試' AS source,
+                   NULL::VARCHAR AS usage, NULL::VARCHAR AS usage_floors, NULL::VARCHAR AS zoning, 100.0 AS bldg_area,
+                   false AS small""", [p_floors, p_year])
+    con.execute("""CREATE TABLE permit_area AS SELECT '臺中市' AS county, 'X1' AS permit_no, 1300.0 AS total_area,
+                   1::SMALLINT AS bldg_n, '1F 100 m²' AS floor_areas""")
+    _trade(con, 70, 100, floors=14)
+    con.execute("UPDATE trades SET built_year = 2019")
+    con.execute(derive.SQL)
+    r = lookup(con, "臺中市西區甲路1號")
+    assert r["floors_above"] == 14
+    assert (r["total_area"], r["floor_areas"]) == ((1300, "1F 100 m²") if shown else (None, None))
+
+
+@pytest.mark.parametrize(("btype", "filled"), [("住宅大樓", True), ("透天厝", False)])
+def test_fill_from_building_adds_missing_ratio(monkeypatch, btype, filled):
+    from app import server
+
+    monkeypatch.setattr(server, "_building_doors", lambda *a, **k: ([("臺中市", "西區", "甲路1號"), ("臺中市", "西區", "甲路3號")], None))
+    monkeypatch.setattr(server, "_cur", lambda: None)
+    monkeypatch.setattr(server, "building_attrs", lambda *a, **k: {"public_ratio": 30.0, "public_ratio_n": 4})
+    r = {"county": "臺中市", "year": 2019, "zoning": "住宅區", "usage": "住家用", "floors_above": 14, "btype": btype}
+    server._fill_from_building(r, "osm:1")
+    assert r.get("public_ratio") == (30.0 if filled else None)
 
 
 def test_lookup_fills_areas_only_for_the_resolved_door():

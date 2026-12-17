@@ -142,7 +142,7 @@ def _area(s) -> float | None:
 
 
 def _row(county, addr, above, below, struct, year, no, source, usage=None, usage_floors=None,
-         zoning=None, bldg_area=None, total_area=None, bldg_n=None) -> dict | None:
+         zoning=None, bldg_area=None, total_area=None, bldg_n=None, floor_areas=None) -> dict | None:
     a = parse(str(addr or ""), county=county)
     if not a.base.endswith("號") or a.county != county:
         return None
@@ -162,6 +162,7 @@ def _row(county, addr, above, below, struct, year, no, source, usage=None, usage
         "bldg_area": _area(bldg_area),
         "total_area": _area(total_area),  # 總樓地板面積 m²、棟數：只給 areas.py 用，不進 permits 表
         "bldg_n": _int(bldg_n) or None,
+        "floor_areas": floor_areas,  # 各樓層面積（臺北）：同上，只給 areas.py 用
     }
 
 
@@ -169,6 +170,52 @@ def taipei_total_area(el) -> float | None:
     """臺北使照沒有總樓地板面積欄：「建築概要」各樓層（含地下層、夾層、突出物）面積加總。"""
     areas = [re.search(r"面積:([\d.,]+)", f.text or "") for f in el.iterfind(".//建築概要/樓層")]
     return sum(_area(m[1]) or 0 for m in areas if m) or None
+
+
+_FLOOR_AREA = re.compile(r"^(?:(.*)-)?([^-]+?),面積:([\d.,]+)")
+_LEVEL = re.compile(r"(地下|地上|突出物)(\d+)樓$")
+_SHARED = {"****", "99"}  # 幾棟共用的樓層（多半是地下室）
+M2_PER_PING = 400 / 121
+
+
+def taipei_floor_areas(el) -> str | None:
+    """臺北使照「建築概要」各樓層的樓地板面積：同一棟面積相同的連續樓層合併，只有一棟時不寫棟別。
+    例：「共用 B6–B1 每層 3,493 m²（1,057 坪）；A棟 1F 707 m²（214 坪）」"""
+    blds: dict[str, dict[tuple[str, int], float]] = {}  # 棟別 → {(種類, 樓層): 面積}
+    for f in el.iterfind(".//建築概要/樓層"):
+        m = _FLOOR_AREA.match(f.text or "")
+        v = _area(m[3]) if m else None
+        if not v:
+            continue
+        lv = _LEVEL.search(m[2])
+        if lv:
+            key = (lv[1], int(lv[2]) * (-1 if lv[1] == "地下" else 1))
+        else:
+            key = ("騎樓" if m[2].startswith("騎樓") else m[2], 0)
+        b = (m[1] or "").strip()
+        floors = blds.setdefault("共用" if b in _SHARED else b, {})
+        floors[key] = floors.get(key, 0) + v  # 同一層分兩列（騎樓、不同用途）時加總
+
+    def label(kind: str, n: int) -> str:
+        return {"地下": f"B{-n}", "地上": f"{n}F", "突出物": f"屋突{n}F"}.get(kind, kind)
+
+    order = {"地下": 0, "騎樓": 1, "地上": 2}  # 夾層、閣樓等排在地上樓層後面，突出物最後
+    parts = []
+    for b, floors in blds.items():
+        groups: list[list] = []  # [種類, 起, 迄, 面積]
+        for (kind, n), v in sorted(floors.items(), key=lambda x: (4 if x[0][0] == "突出物" else order.get(x[0][0], 3), x[0])):
+            g = groups[-1] if groups else None
+            if g and kind in ("地下", "地上", "突出物") and g[0] == kind and g[2] + 1 == n and round(g[3]) == round(v):
+                g[2] = n
+            else:
+                groups.append([kind, n, n, v])
+        name = "" if len(blds) == 1 or not b else f"{b}棟 " if re.fullmatch(r"[A-Z]\d*|\d+|[甲乙丙丁戊己庚辛]", b) else f"{b} "
+        for kind, lo, hi, v in groups:
+            rng = label(kind, lo)
+            if hi != lo:
+                rng = f"{lo}–{hi}F" if kind == "地上" else f"屋突{lo}–{hi}F" if kind == "突出物" else f"{rng}–{label(kind, hi)}"
+            parts.append(f"{name}{rng} {'每層 ' if hi != lo else ''}{v:,.0f} m²（{v / M2_PER_PING:,.0f} 坪）")
+    return "；".join(parts) or None
 
 
 _BUILD_PERMIT = re.compile(r"0*(\d+)建字第(\d+)號")
@@ -238,9 +285,10 @@ def taipei() -> list[dict]:
                 usage, usage_floors = taipei_usage(el)
                 zoning, area = el.findtext("使用分區"), el.findtext(".//建築面積")
                 total, n = taipei_total_area(el), el.findtext(".//棟數")
+                floor_areas = taipei_floor_areas(el)
                 for a in el.iterfind(".//地址"):
                     r = _row("臺北市", a.text, above, below, struct, year, no, "臺北市使用執照", usage, usage_floors,
-                             zoning, area, total, n)
+                             zoning, area, total, n, floor_areas)
                     if r:
                         out.append(r)
             el.clear()
@@ -317,27 +365,34 @@ def tainan_apartments() -> list[dict]:
 SOURCES = {"臺北": taipei, "新北": new_taipei, "新竹市": hsinchu_city, "臺南公寓大廈": tainan_apartments}
 
 
+def fill_town(con, df: pd.DataFrame) -> pd.DataFrame:
+    """地址沒寫區（新竹市常見）：同縣市只有一個區有這個門牌號時補上，其餘留空字串。"""
+    df = df.assign(town=df.town.fillna(""))
+    miss = df[df.town == ""][["county", "base"]].drop_duplicates()
+    con.register("miss", miss)
+    fill = con.execute("""
+        SELECT m.county, m.base, any_value(d.town) AS town2 FROM miss m
+        JOIN (SELECT DISTINCT county, town, base FROM addresses UNION SELECT county, town, base FROM door_trade) d
+          USING (county, base)
+        GROUP BY 1, 2 HAVING count(DISTINCT d.town) = 1""").df()
+    con.unregister("miss")
+    print(f"  沒寫區的門牌 {len(miss):,}，補上區 {len(fill):,}")
+    df = df.merge(fill, on=["county", "base"], how="left")
+    df["town"] = df.town.where(df.town != "", df.town2).fillna("")
+    return df.drop(columns="town2")
+
+
 def main():
     rows = []
     for name, f in SOURCES.items():
         got = f()
         print(f"  {name}：{len(got):,} 門牌列")
         rows += got
-    df = pd.DataFrame(rows).drop(columns=["total_area", "bldg_n"])  # 面積另存 permit_area（areas.py）
+    df = pd.DataFrame(rows).drop(columns=["total_area", "bldg_n", "floor_areas"])  # 面積另存 permit_area（areas.py）
     df = df[df.floors_above.fillna(0) > 0]
     con = connect(write=True)
-    # 地址沒寫區（新竹市常見）：同縣市只有一個區有這個門牌號時補上
-    df["town"] = df.town.fillna("")
-    miss = df[df.town == ""][["county", "base"]].drop_duplicates()
-    fill = con.execute("""
-        SELECT m.county, m.base, any_value(d.town) AS town2 FROM miss m
-        JOIN (SELECT DISTINCT county, town, base FROM addresses UNION SELECT county, town, base FROM door_trade) d
-          USING (county, base)
-        GROUP BY 1, 2 HAVING count(DISTINCT d.town) = 1""").df()
-    df = df.merge(fill, on=["county", "base"], how="left")
-    df["town"] = df.town.where(df.town != "", df.town2)
-    print(f"  沒寫區的門牌 {len(miss):,}，補上區 {len(fill):,}")
-    df = df[df.town.notna()].drop(columns="town2")
+    df = fill_town(con, df)
+    df = df[df.town != ""]
     # 同一門牌多張使照：取最新
     df = df.sort_values("year", na_position="first").drop_duplicates(["county", "town", "base"], keep="last")
     df = df.astype({"floors_above": "Int16", "floors_below": "Int16", "year": "Int16"})

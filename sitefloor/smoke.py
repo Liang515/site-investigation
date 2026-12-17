@@ -89,6 +89,9 @@ def main() -> int:
     for t in ("permit_area", "door_ratio"):  # 總樓地板面積、公設比
         if not (SERVE_DIR / t).exists():
             bad.append(f"部署檔缺 {t} 表（先跑 python -m sitefloor.areas 再 export）")
+    if not con.execute("SELECT count(*) FROM duckdb_columns() WHERE table_name = 'permit_area' AND column_name = 'floor_areas'"
+                       ).fetchall()[0][0]:
+        bad.append("使照面積缺各樓層面積（先跑 python -m sitefloor.areas 再 export）")
     if not con.execute("SELECT count(*) FROM duckdb_columns() WHERE table_name = 'trades' AND column_name = 'total_area'"
                        ).fetchall()[0][0]:
         bad.append("成交紀錄缺面積欄位（先跑 python -m sitefloor.trades 再 export）")
