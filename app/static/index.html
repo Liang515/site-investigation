@@ -1550,6 +1550,17 @@ function uflHtml(text, label = "各樓層用途") {
     : `<details class="ufl-fold"><summary>${label}（${parts.length} 項）</summary><div class="ufl">${rows}</div></details>`;
 }
 
+// 標準層：單棟使照中面積相同的連續樓層，至少 3 層且占地上樓層一半以上才算；幾棟合計的不顯示（各棟不同）
+function typicalFloor(text, floors) {
+  const parts = (text || "").split("；");
+  if (parts.length <= 3 || parts.some(x => !/^\S+ (每層|[\d,]+ m²)/.test(x))) return "";
+  const hit = parts.find(x => {
+    const m = /^(\d+)–(\d+)F 每層 /.exec(x), n = m ? m[2] - m[1] + 1 : 0;
+    return n >= 3 && n * 2 >= floors;
+  });
+  return hit ? `<div>標準層 ${esc(hit)}</div>` : "";
+}
+
 // 去除建物備註中與標題相同的名稱段，避免標題與下方備註重複出現建案名
 function cleanBldgNote(note, bldgName) {
   if (!note) return "";
@@ -1648,7 +1659,7 @@ function renderCard(r, opts = {}) {
     <dl>
       ${showRisk ? `<dt>主要用途</dt><dd>${v(r.usage)}${r.usage_source ? ` <small class="rx">（${esc(r.usage_source)}）</small>` : ""}${uflHtml(r.usage_floors)}</dd>
       ${unitRow ? `<dt>使用分區</dt><dd>${v(r.zoning)}</dd>` : ""}` : ""}
-      ${r.total_area != null ? `<dt>總樓地板面積</dt><dd>${areaTxt(r.total_area)}${r.total_area_note ? `<div class="ufl">${esc(r.total_area_note)}</div>` : ""}${uflHtml(r.floor_areas, "各樓層面積")}</dd>` : ""}
+      ${r.total_area != null ? `<dt>總樓地板面積</dt><dd>${areaTxt(r.total_area)}${typicalFloor(r.floor_areas, r.floors_above)}${r.total_area_note ? `<div class="ufl">${esc(r.total_area_note)}</div>` : ""}${uflHtml(r.floor_areas, "各樓層面積")}</dd>` : ""}
       ${r.public_ratio != null ? `<dt>公設比</dt><dd>約 ${Math.round(r.public_ratio)}% <small class="rx">（${r.public_ratio_n > 1 ? `${esc(r.public_ratio_n)} 筆買賣的中位數` : "只有 1 筆買賣"}，不含車位）</small></dd>` : ""}
       ${showRisk || unitRow ? `<dt>資料來源</dt><dd>${v(r.source)}${r.level ? ` <small class="rx">（${esc(r.level)}）</small>` : ""}</dd>` : ""}
       ${r.t_n != null ? `<dt>實價筆數</dt><dd>${v(r.t_n)}</dd>` : ""}
