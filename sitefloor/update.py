@@ -73,6 +73,24 @@ PERMITS = {
     ),
     "tn_apt.csv": (120168, "https://data.tainan.gov.tw/File/ResourceCsvDownload/c6c8ee63-c0dc-4721-a43a-043139e4fc0e"),
 }
+# 臺南市使用執照（121026）：一年一檔，依檔案順序存成 tn_use_1.csv…；開放新年度時把資源編號加在最後
+TN_USE = (
+    "015be505-f28e-4148-b733-63acef10ec96",  # 102 年
+    "d1a6a7ec-9dc3-4138-a362-3ba5d1f86eb5",  # 105 年
+    "0f636dfc-9755-4333-ad54-39e19a571a87",  # 103 年
+    "3261bdbf-224f-43e8-9f1d-cc8801eb89d3",  # 108 年
+    "64c58946-cd6c-4ce7-8240-13caeeede765",  # 107 年
+    "8f54e219-a929-4736-afaa-58db1b18d7f1",  # 101 年
+    "a6f81d79-0828-4890-8844-d3a776f3fce4",  # 100 年
+    "64f13070-50b9-4316-bb64-f866df2e412f",  # 104 年
+    "c5e4a1eb-2d1c-49b2-8fad-393c1852e4f3",  # 109 年
+    "7aaed884-259c-46d2-bea4-a27bffa4504b",  # 106 年
+    "cfeba698-1892-4edc-adaa-20cf1574deac",  # 112 年
+    "eea96755-5c26-43fa-9f0a-b9c969181153",  # 110 年
+    "db8f4c78-fea6-4ea5-91cc-ae27802bd1d7",  # 111 年
+)
+PERMITS |= {f"tn_use_{i}.csv": (121026, f"https://data.tainan.gov.tw/File/ResourceCsvDownload/{rid}")
+            for i, rid in enumerate(TN_USE, 1)}
 TP_WEEKLY_DS = 145630
 FACTORY_DS = 6569  # 經濟部登記工廠名錄（risk 步驟自動下載更新）
 # data.gov.tw 詮釋資料更新時間：門牌點位、建物圖。ADDR_DATASETS 的縣市有新版就自動重建，其餘只偵測

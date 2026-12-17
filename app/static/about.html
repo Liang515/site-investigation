@@ -118,6 +118,7 @@
     <tr><td>新北市政府工務局</td><td><a href="https://data.gov.tw/dataset/123639" target="_blank" rel="noopener">新北市建築執照存查</a></td><td>地上／地下層數、竣工年、總樓地板面積</td></tr>
     <tr><td>新竹市政府都市發展處</td><td><a href="https://data.gov.tw/dataset/163823" target="_blank" rel="noopener">新竹市使用執照清冊101~114年</a></td><td>地上／地下層數、構造、年份、總樓地板面積</td></tr>
     <tr><td>臺南市政府工務局</td><td><a href="https://data.gov.tw/dataset/120168" target="_blank" rel="noopener">臺南公寓大廈管理委員清冊</a></td><td>地上／地下層數</td></tr>
+    <tr><td>臺南市政府工務局</td><td><a href="https://data.gov.tw/dataset/121026" target="_blank" rel="noopener">臺南市政府使用執照資料</a></td><td>總樓地板面積（依使照字號對應公寓大廈清冊）</td></tr>
     <tr><td>臺中市政府數位發展局</td><td><a href="https://data.gov.tw/dataset/177460" target="_blank" rel="noopener">臺中市GIS門牌資料</a></td><td>門牌位置</td></tr>
     <tr><td>臺北市政府民政局</td><td><a href="https://data.gov.tw/dataset/155472" target="_blank" rel="noopener">臺北市門牌位置數值資料</a></td><td>門牌位置</td></tr>
     <tr><td>新北市政府民政局</td><td><a href="https://data.gov.tw/dataset/168887" target="_blank" rel="noopener">新北市門牌位置數值資料</a></td><td>門牌位置</td></tr>
@@ -149,6 +150,24 @@
     </tbody>
   </table>
   </div>
+  <h3 id="floor-area">哪些縣市有總樓地板面積</h3>
+  <p>總樓地板面積來自使用執照，各縣市開放的內容不同；沒有資料的建物留白，不推估。</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">縣市</th><th scope="col">有沒有</th><th scope="col">範圍與原因</th></tr></thead>
+    <tbody>
+    <tr><td>臺北市</td><td>有，另有各樓層面積</td><td>民國 90 年起的使用執照</td></tr>
+    <tr><td>新北市</td><td>有</td><td>民國 91 年起的使用執照；只有整張使照合計</td></tr>
+    <tr><td>新竹市</td><td>有</td><td>民國 101 年起的使用執照；只有整張使照合計</td></tr>
+    <tr><td>臺南市</td><td>部分有</td><td>使用執照只寫地號，只有列在公寓大廈清冊、民國 100 年起的社區能依使照字號對到；只有整張使照合計</td></tr>
+    <tr><td>新竹縣</td><td>沒有</td><td>使用執照只寫地號，對不到門牌</td></tr>
+    <tr><td>臺中市</td><td>沒有</td><td>使用執照存根沒有建築地點，對不到門牌</td></tr>
+    <tr><td>其他縣市</td><td>沒有</td><td>在政府資料開放平臺沒有找到逐筆的使用執照資料</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>面積是整張使用執照的合計，可能包含好幾棟，也包含地下層與屋突。公設比另由實價登錄的買賣面積計算，不受上表限制。</p>
+
   <p class="muted">本站對上述資料做了正規化、比對與推估（例如以同棟、同巷、附近 100 公尺內門牌推估樓層），結果與原始資料可能不同；原始資料以各機關公告為準。</p>
 
   <h2><span class="sec-ico ok"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3 3 6v15l6-3 6 3 6-3V3l-6 3-6-3z"/><path d="M9 3v15M15 6v15"/></svg></span>OpenStreetMap</h2>

@@ -5,7 +5,8 @@
 - 新北市建築執照存查（123639，CSV，民國 91 年起）：house_address
 - 新竹市使用執照清冊（163823，CSV，101 年起）：門牌地址
 - 臺南市公寓大廈管理委員會清冊（120168，CSV）：建築物地址、地上層數（附使照字號）
-臺南市使照、新竹縣使照只有地號、沒有門牌，對不到地址，不收。
+- 臺南市政府使用執照資料（121026，CSV，100 年起）：只有地號、沒有門牌，只用來依使照字號補清冊的總樓地板面積
+新竹縣使照只有地號、沒有門牌，對不到地址，不收。
 
 欄位：county, town, base, floors_above, floors_below, structure, year（竣工年；沒有就用使照發照年）, permit_no, source,
 usage（核准用途，依建築技術規則使用類組歸類，臺北依樓地板面積由大到小）、usage_floors（臺北：各樓層用途摘要）、zoning（使用分區）、
@@ -343,10 +344,39 @@ def hsinchu_city() -> list[dict]:
     return out
 
 
+_TN_NO = re.compile(r"\((\d+)\)南工使字第(\d+(?:-\d+)?)號")
+
+
+def tainan_areas(d: pd.DataFrame) -> dict[str, tuple[int | None, float]]:
+    """臺南使照：字號 → (地上層數, 總樓地板面積)。同字號內容不一致、和「建築面積 × 總層數」差太多的不採用。"""
+    from sitefloor.areas import SANE
+
+    got: dict[str, set] = {}
+    for r in d.to_dict("records"):
+        no = str(r["執照號碼"]).strip()
+        if _TN_NO.fullmatch(no):
+            foot = (_area(r["建築面積_騎樓"]) or 0) + (_area(r["建築面積_其他"]) or 0)
+            got.setdefault(no, set()).add((_int(r["地上層數"]), _int(r["地下層數"]) or 0, _area(r["總樓地板面積"]), foot))
+    out = {}
+    for no, vals in got.items():
+        if len(vals) > 1:
+            continue
+        above, below, area, foot = next(iter(vals))
+        levels = (above or 0) + below
+        if area and not (foot and levels and not SANE[0] <= area / (foot * levels) <= SANE[1]):
+            out[no] = (above, area)
+    return out
+
+
 def tainan_apartments() -> list[dict]:
+    """清冊沒有面積：依使照字號向臺南使照取，地上層數要相同。寫「共N筆使照」的社區只對得到其中一張，不取。"""
     d = pd.read_csv(RAW / "tn_apt.csv", dtype=str)
+    use = [pd.read_csv(p, dtype=str, encoding="utf-8-sig").rename(columns=lambda c: c.strip("\ufeff"))
+           for p in sorted(RAW.glob("tn_use_*.csv"))]
+    areas = tainan_areas(pd.concat(use)) if use else {}
     out = []
     for r in d.itertuples():
+        above, area = areas.get(str(r.使用執照).strip(), (None, None))
         x = _row(
             "臺南市",
             r.建築物地址,
@@ -356,6 +386,7 @@ def tainan_apartments() -> list[dict]:
             _roc_year(r.使用執照),
             r.使用執照,
             "臺南市公寓大廈清冊",
+            total_area=area if above is not None and above == _int(r.地上層數) else None,
         )
         if x:
             out.append(x)

@@ -2,7 +2,8 @@
 
 - permit_area：一列＝一張使照（county, permit_no）的總樓地板面積 m²、棟數（新北的資料沒有棟數欄，留空）、
   各樓層面積（floor_areas，文字；只有臺北的資料有逐層面積）。
-  三個縣市的數字都是整張使照合計，含地下層、屋突；臺北的資料沒有總數，用各樓層面積加總。臺南的清冊沒有面積。
+  各縣市的數字都是整張使照合計，含地下層、屋突；臺北的資料沒有總數，用各樓層面積加總。
+  臺南的清冊沒有面積，依使照字號向臺南使照資料取（只有 100 年後、有管委會的公寓大廈）。
   變更使用、雜項使照的面積常是空白或只有變更的那一戶：改用同門牌、同樓層的原使照面積。
   和「建築面積 × 總層數」差太多的（原始資料誤植、只列局部樓層）不採用。
 - door_ratio：一列＝一個門牌在某個總樓層下的公設比（%，各筆買賣的中位數）與筆數。
@@ -25,7 +26,7 @@ from sitefloor.db import connect
 if TYPE_CHECKING:
     import pandas as pd
 
-PERMIT_COUNTIES = {"臺北市", "新北市", "新竹市"}  # 使照有總樓地板面積的縣市
+PERMIT_COUNTIES = {"臺北市", "新北市", "新竹市", "臺南市"}  # 使照有總樓地板面積的縣市
 SANE = (0.15, 3.0)  # 總樓地板面積 ÷（建築面積 × 地上＋地下層數）的合理範圍（中位數 0.9–1.0）
 MIN_LEVEL = 10  # 沒有建築面積可比時（新竹市），平均每層小於這個數（m²）的多半是局部增建或誤植
 RATIO_TYPES = "公寓|華廈|住宅大樓|套房|辦公商業大樓|廠辦"
@@ -123,11 +124,25 @@ def building_ratio(con: duckdb.DuckDBPyConnection, doors: list[tuple], floors: i
     return {}
 
 
+def fetch_tainan():
+    """臺南使照缺檔時補下載（平常由每週更新下載）；失敗時照常建表，只是少了臺南的面積。"""
+    from sitefloor.permits import RAW
+    from sitefloor.update import PERMITS, download
+
+    for name, (_ds, url) in PERMITS.items():
+        if name.startswith("tn_use_") and not (RAW / name).exists():
+            try:
+                download(url, RAW / name)
+            except OSError as e:
+                print(f"  臺南使照 {name} 下載失敗，略過（{e}）")
+
+
 def main():
     import pandas as pd
 
     from sitefloor.permits import SOURCES, fill_town
 
+    fetch_tainan()
     rows = pd.DataFrame([r for f in SOURCES.values() for r in f()])
     con = connect(write=True)
     pa = permit_areas(fill_town(con, rows))  # 補區：原使照與變更使照一張有寫區、一張沒寫時才對得上
