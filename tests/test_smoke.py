@@ -55,3 +55,16 @@ def test_plain_sorted_column_overlap(tmp_path):
 
     _write_row_groups(tmp_path / "pillars", [[25.0, 25.1], [25.05, 25.2]])
     assert overlapping_row_groups(tmp_path, "pillars", "lat") == 1
+
+
+def test_missing_counties():
+    import duckdb
+
+    from sitefloor.risk import ALL_COUNTIES
+    from sitefloor.smoke import missing_counties
+
+    con = duckdb.connect()
+    con.execute("CREATE TABLE addresses AS SELECT unnest(?) AS county", [[c for c in ALL_COUNTIES if c != "金門縣"]])
+    assert missing_counties(con) == ["金門縣"]
+    con.execute("INSERT INTO addresses VALUES ('金門縣')")
+    assert missing_counties(con) == []

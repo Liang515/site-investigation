@@ -44,6 +44,14 @@ def overlapping_row_groups(serve: Path, table: str, col: str, band: float | None
     return sum(1 for a, b in pairwise(rows) if None not in (a[1], b[0]) and behind(a[1], b[0]))
 
 
+def missing_counties(con) -> list[str]:
+    """沒有任何門牌的縣市（全台 22 縣市都該有門牌點位）。"""
+    from sitefloor.risk import ALL_COUNTIES
+
+    have = {c for (c,) in con.execute("SELECT DISTINCT county FROM addresses").fetchall()}
+    return [c for c in ALL_COUNTIES if c not in have]
+
+
 def prod_version() -> str | None:
     """正式站資料的最新成交日期；連不到或舊版沒有這個 API 時回 None（不擋）。"""
     try:
@@ -78,6 +86,8 @@ def main() -> int:
         bad.append("整批查詢筆數不符")
     if not Suggester(con).suggest(con, "市正路386"):
         bad.append("模糊搜尋沒有結果")
+    if missing := missing_counties(con):  # 來源檔改格式時整縣會讀成 0 筆（2026-12 金門縣曾發生）
+        bad.append(f"這些縣市沒有門牌資料：{'、'.join(missing)}（看建庫紀錄的 addr 步驟）")
     n = con.execute("SELECT count(*) FROM buildings WHERE maxlon >= 121.56 AND minlon <= 121.57").fetchall()[0][0]
     if not n:
         bad.append("地圖建物查不到")

@@ -155,13 +155,13 @@ def build_taipei(con):
 
 # ── 只有門牌點位、沒有建物圖的縣市 ──────────────────────────────
 ADDR_DIR = Path("data/raw/addr")
-_ALIASES = {
-    "street": ["街、路段", "街路段", "街_路段", "街或路段", "street、road、section", "streetRoadSection"],
+_ALIASES = {  # 英文欄名（Road、HouseNumber、XCoordinate…）：金門縣 2026-12 起
+    "street": ["街、路段", "街路段", "街_路段", "街或路段", "street、road、section", "streetRoadSection", "Road"],
     "street1": ["街"], "street2": ["路段"],
-    "地區": ["地區", "area"], "巷": ["巷", "lane"], "弄": ["弄", "alley"],
-    "號": ["號", "號樓", "number", "houseNumber"],
-    "x": ["橫座標", "橫坐標", "x_3826", "coordinateX", "橫座標[E 坐標]"],
-    "y": ["縱座標", "縱坐標", "y_3826", "coordinateY", "縱座標[N 坐標]"],
+    "地區": ["地區", "area", "Area"], "巷": ["巷", "lane", "Lane"], "弄": ["弄", "alley", "Alley"],
+    "號": ["號", "號樓", "number", "houseNumber", "HouseNumber"],
+    "x": ["橫座標", "橫坐標", "x_3826", "coordinateX", "橫座標[E 坐標]", "XCoordinate"],
+    "y": ["縱座標", "縱坐標", "y_3826", "coordinateY", "縱座標[N 坐標]", "YCoordinate"],
     "full": ["地址"],
 }
 
