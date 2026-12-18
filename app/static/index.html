@@ -505,10 +505,14 @@
     #app.has-result #mapWrap:not(.expanded) .maplibregl-ctrl-zoom-in,
     #app.has-result #mapWrap:not(.expanded) .maplibregl-ctrl-zoom-out { display: none; }
     #zoomHint { top: auto; bottom: 48px; left: 50%; transform: translateX(-50%); }
-    #mapLegend { bottom: 8px; left: 8px; right: auto; padding: 4px 6px; width: min(264px, calc(100% - 56px)); }
+    #mapLegend { bottom: 8px; left: 8px; right: auto; padding: 4px 6px; width: min(264px, calc(100% - 88px)); }
     #mapLegend .leg-title { display: none; }
+    /* 資料來源「i」移到圖例右側空位，不和定位／縮放／指北針疊成一直排擠到螢幕底 */
+    .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib { position: absolute; right: 44px; bottom: 0; margin: 0 4px 10px 0; }
+    .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib.maplibregl-compact-show { width: max-content; max-width: calc(100vw - 72px); box-sizing: border-box; }
     .legend { font-size: 10px; white-space: nowrap; }
     .legend span { padding-top: 8px; } .legend span::before { height: 5px; }
+    @media (max-width: 359px) { .legend { font-size: 9px; letter-spacing: -.02em; } }  /* iPhone SE：圖例讓出「i」的位置後較窄 */
     @supports not (position-area: block-end) {
       #layerPanel { top: 148px; left: 8px; }
       #moreMenu { top: 48px; right: 8px; }
