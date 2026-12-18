@@ -2142,7 +2142,7 @@ async function sendFeedback(f, data) {
     return;
   }
   const out = await resp.json().catch(() => ({}));
-  if (resp.ok) { msg.textContent = "已收到，謝謝！確認後會更新。"; f.querySelectorAll("input, select, textarea").forEach(i => i.disabled = true); }
+  if (resp.ok) { msg.innerHTML = `已收到${Number.isInteger(out.number) ? `，編號 #${out.number}` : ""}，謝謝！<a href="/reports">查看處理進度</a>（約 10 分鐘後出現）`; f.querySelectorAll("input, select, textarea").forEach(i => i.disabled = true); }
   else { msg.textContent = out.detail || `送出失敗（${resp.status}）`; btns.forEach(b => b.disabled = false); }
 }
 document.addEventListener("submit", e => {

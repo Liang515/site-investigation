@@ -145,3 +145,36 @@ def test_contact_only_in_github_issue():
     assert "someone@example.com" in feedback.issue(fb)["body"]  # 私人 GitHub Issue 留聯絡方式
     short = feedback.summary(fb, contact=False)  # 部署紀錄與 ntfy 推播
     assert "someone@example.com" not in short and "聯絡：有留" in short
+
+
+def _issue(n, fb, state="open", labels=(), reason=None):
+    return {"number": n, "state": state, "state_reason": reason, "labels": [{"name": x} for x in labels],
+            "created_at": "2026-12-18T02:45:08Z", "body": feedback.issue(fb)["body"]}
+
+
+def test_public_status():
+    floors, info = _fb(), feedback.validate({"kind": "info", "address": "某地址", "detail": "年份不對"})
+    live = feedback.live_numbers(["使用者回報（回報 #4）：網址", "實價登錄", None])
+    assert live == {4}
+    for issue, fb, want in [
+        (_issue(4, info), info, ("已上線", "")),  # 資料裡已經有這筆，Issue 還沒關也算
+        (_issue(5, info), info, ("待查證", "")),
+        (_issue(5, floors, labels=["採用"]), floors, ("已採用", "")),
+        (_issue(5, floors, "closed", ["採用"], "completed"), floors, ("已採用", "")),  # 還沒部署
+        (_issue(5, floors, "closed", ["採用", "已上線"], "completed"), floors, ("已上線", "")),
+        (_issue(5, floors, "closed", reason="completed"), floors, ("未採用", "")),
+        (_issue(5, info, "closed", reason="completed"), info, ("已處理", "")),
+        (_issue(5, info, "closed", ["查無依據"], "completed"), info, ("未採用", "查無依據")),
+        (_issue(5, info, "closed", reason="not_planned"), info, ("未採用", "")),
+    ]:
+        assert feedback.public_status(issue, fb, live) == want
+
+
+def test_public_reports_hide_user_text():
+    fb = feedback.validate({"kind": "info", "address": "祕密地址1號", "detail": "祕密說明", "basis": "祕密依據",
+                            "contact": "someone@example.com"})
+    issues = [_issue(1, fb), _issue(2, fb), {**_issue(3, fb), "pull_request": {}}, {**_issue(6, fb), "body": None}]
+    got = feedback.public_reports(issues, set(), lambda addr: "")
+    assert [r["number"] for r in got] == [2, 1]
+    assert set(got[0]) == {"number", "created", "kind", "place", "status", "reason"}
+    assert "祕密" not in str(got) and "example.com" not in str(got) and got[0]["place"] == feedback.NO_PLACE

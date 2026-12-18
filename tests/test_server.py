@@ -75,7 +75,7 @@ def test_feedback_posts_off_event_loop(monkeypatch):
         return await server.api_feedback(req), threading.current_thread()
 
     res, loop_thread = asyncio.run(run())
-    assert res == {"ok": True} and seen and seen[0] is not loop_thread
+    assert res == {"ok": True, "number": None} and seen and seen[0] is not loop_thread
 
 
 def test_vendor_files():
@@ -148,7 +148,7 @@ def test_cdn_cache_covers_static_and_api():
     async def call_next(req):
         return Response("ok")
 
-    for path in ("/", "/stats", "/about", "/common.css", "/charts.js", "/theme.js", "/api/dashboard", "/api/pick"):
+    for path in ("/", "/stats", "/about", "/reports", "/common.css", "/charts.js", "/theme.js", "/api/dashboard", "/api/pick"):
         req = Request({"type": "http", "method": "GET", "path": path, "headers": []})
         resp = asyncio.run(server.cdn_cache(req, call_next))
         assert "max-age=" in resp.headers.get("vercel-cdn-cache-control", ""), path
@@ -719,3 +719,41 @@ def test_hotel_search_names_do_not_hijack_hover_or_project_name(monkeypatch):
         assert "tp:2" not in hover and "osm:2" not in hover
     finally:
         server._has_table.cache_clear()
+
+
+def test_public_place_only_known_road_or_lane(monkeypatch):
+    con = duckdb.connect()
+    con.execute("CREATE TABLE roads AS SELECT '新北市' AS county, '板橋區' AS town, '中正路' AS road, 9 AS n")
+    monkeypatch.setattr(server, "_cur", con.cursor)
+    assert server._public_place("新北市板橋區中正路275巷3弄8號5樓") == "新北市板橋區中正路275巷"
+    assert server._public_place("新北市板橋區中正路8號") == "新北市板橋區中正路"
+    assert server._public_place("新北市板橋區廣告請加我路1號") == "新北市板橋區"  # 查不到的路名不照抄
+    assert server._public_place("廣告 https://evil.example") == "" and server._public_place("") == ""
+
+
+def test_reports_cached_and_stale_on_error(monkeypatch):
+    calls = []
+
+    def fetch(cfg):
+        calls.append(1)
+        if len(calls) > 1:
+            raise OSError("down")
+        return []
+
+    monkeypatch.setattr(server, "_feedback_config", lambda: {"github_repo": "a/b", "github_token": "t"})
+    monkeypatch.setattr(server, "_fetch_issues", fetch)
+    monkeypatch.setattr(server, "_reports", {"at": float("-inf"), "items": None})
+    assert server.api_reports().headers["vercel-cdn-cache-control"] == "max-age=600"
+    server.api_reports()
+    assert len(calls) == 1  # 快取期間不再問 GitHub
+    server._reports["at"] = float("-inf")
+    assert server.api_reports().body == b"[]" and len(calls) == 2  # GitHub 失敗時沿用舊清單
+    server._reports["items"] = None
+    with pytest.raises(HTTPException) as e:
+        server.api_reports()
+    assert e.value.status_code == 502
+
+
+def test_issue_number():
+    assert server._issue_number(b'{"number": 7}') == 7
+    assert server._issue_number(None) is None and server._issue_number(b"oops") is None

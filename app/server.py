@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 from sitefloor import feedback, firecode, stats, usage
 from sitefloor import lookup as lookup_mod
 from sitefloor.areas import PERMIT_COUNTIES, permit_total
+from sitefloor.address import parse
 from sitefloor.db import connect
 from sitefloor.lookup import (
     COLUMNS,
@@ -154,7 +155,7 @@ async def server_timing(request: Request, call_next):
 # ── CDN 快取：同一版部署裡結果固定的 GET 請求由 Vercel CDN 直接回應，不再執行程式（省 CPU 時間）──
 # Vercel 每次部署會清掉 CDN 快取，資料更新後不會拿到舊結果。查地址、點建物要記使用次數，不快取。
 CDN_CACHED = (
-    "/", "/stats", "/about", "/common.css", "/charts.js", "/theme.js",
+    "/", "/stats", "/about", "/reports", "/common.css", "/charts.js", "/theme.js",
     "/favicon.ico", "/logo.png", "/favicon.png", "/apple-touch-icon.png",
     "/api/buildings", "/api/hazards", "/api/pick", "/api/suggest", "/api/dashboard", "/api/stats",
 )
@@ -176,7 +177,7 @@ _INLINE_SCRIPT_RE = re.compile(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", re
 def _build_csp() -> str:
     hashes: list[str] = []
     seen: set[str] = set()
-    for name in ("index.html", "stats.html", "about.html"):
+    for name in ("index.html", "stats.html", "about.html", "reports.html"):
         html = (STATIC / name).read_text(encoding="utf-8")
         for body in _INLINE_SCRIPT_RE.findall(html):
             digest = base64.b64encode(hashlib.sha256(body.encode("utf-8")).digest()).decode("ascii")
@@ -255,11 +256,17 @@ def _feedback_config() -> dict:
     return out
 
 
-def _post_json(url: str, payload: dict, headers: dict | None = None) -> None:
+def _github_headers(cfg: dict) -> dict:
+    return {"Authorization": f"Bearer {cfg['github_token']}", "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "site-investigation"}
+
+
+def _post_json(url: str, payload: dict, headers: dict | None = None) -> bytes:
     data = json.dumps(payload, ensure_ascii=False).encode()
     req = urllib.request.Request(url, data=data, method="POST",
                                  headers={"Content-Type": "application/json", **(headers or {})})
-    urllib.request.urlopen(req, timeout=15).read()
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return r.read()
 
 
 @app.post("/api/feedback")
@@ -278,22 +285,31 @@ async def api_feedback(request: Request):
     if not (cfg["github_repo"] and cfg["github_token"]) and not cfg["ntfy_topic"]:
         raise HTTPException(503, "回報功能尚未設定")
     # 送 GitHub、ntfy 是阻塞的網路請求（最長各 15 秒），放到執行緒裡跑，不卡住其他請求
-    if not await asyncio.to_thread(_send_feedback, fb, cfg):
+    sent, number = await asyncio.to_thread(_send_feedback, fb, cfg)
+    if not sent:
         raise HTTPException(502, "暫時無法送出，請稍後再試")
-    return {"ok": True}
+    return {"ok": True, "number": number}
 
 
-def _send_feedback(fb: dict, cfg: dict) -> int:
-    """回報送到 GitHub Issue、ntfy；回傳成功送出的管道數。"""
+def _issue_number(raw: bytes | None) -> int | None:
+    """建立 Issue 的回應裡的編號；讀不到不算失敗（Issue 已經建好，重送會重複）。"""
+    try:
+        return int(json.loads(raw)["number"])
+    except (TypeError, ValueError, KeyError):
+        return None
+
+
+def _send_feedback(fb: dict, cfg: dict) -> tuple[int, int | None]:
+    """回報送到 GitHub Issue、ntfy；回傳（成功送出的管道數, Issue 編號）。"""
     msg = feedback.summary(fb, contact=False)  # 聯絡方式只進私人 GitHub Issue，不進部署紀錄與 ntfy
     print("[feedback]", msg.replace("\n", " | "))  # 也留在部署紀錄
-    sent = 0
+    sent, number = 0, None
     if cfg["github_repo"] and cfg["github_token"]:
         try:
-            _post_json(f"https://api.github.com/repos/{cfg['github_repo']}/issues", feedback.issue(fb),
-                       {"Authorization": f"Bearer {cfg['github_token']}", "Accept": "application/vnd.github+json",
-                        "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "site-investigation"})
+            raw = _post_json(f"https://api.github.com/repos/{cfg['github_repo']}/issues", feedback.issue(fb),
+                             _github_headers(cfg))
             sent += 1
+            number = _issue_number(raw)
         except OSError as e:
             print("[feedback] GitHub Issue 建立失敗：", e)
     if cfg["ntfy_topic"]:
@@ -304,7 +320,57 @@ def _send_feedback(fb: dict, cfg: dict) -> int:
             sent += 1
         except OSError as e:
             print("[feedback] ntfy 推播失敗：", e)
-    return sent
+    return sent, number
+
+
+# ── 回報處理進度（/reports）：讀私人 repo 的 Issue，只回傳可公開的欄位（見 feedback.public_reports） ──
+REPORTS_MAX_AGE = 600  # 秒；CDN 與執行個體都快取，不會每個訪客都去問 GitHub
+_reports: dict = {"at": float("-inf"), "items": None}
+
+
+def _fetch_issues(cfg: dict) -> list[dict]:
+    """最近 100 張 Issue（開啟與已關閉）。"""
+    url = f"https://api.github.com/repos/{cfg['github_repo']}/issues?state=all&sort=created&direction=desc&per_page=100"
+    with urllib.request.urlopen(urllib.request.Request(url, headers=_github_headers(cfg)), timeout=10) as r:
+        return json.loads(r.read())
+
+
+def _public_place(text: str) -> str:
+    """地址 → 可公開的地點，只到路或巷。路名要在門牌資料裡查得到才顯示：地址是使用者自己填的，不能照抄。"""
+    a = parse(text)
+    roads = {r for (r,) in _cur().execute("SELECT road FROM roads WHERE county = ? AND town = ?",
+                                          [a.county, a.town]).fetchall()}
+    if not roads:
+        return ""
+    parts = split_base(a.base)
+    if not parts or parts[0] not in roads:
+        return f"{a.county}{a.town}"
+    lane = re.match(r"\d+巷", parts[1] or "")
+    return f"{a.county}{a.town}{parts[0]}{lane.group(0) if lane else ''}"
+
+
+@app.get("/api/reports")
+def api_reports():
+    cfg = _feedback_config()
+    if not (cfg["github_repo"] and cfg["github_token"]):
+        raise HTTPException(503, "回報進度尚未設定")
+    if time.monotonic() - _reports["at"] > REPORTS_MAX_AGE:
+        try:
+            issues = _fetch_issues(cfg)
+        except (OSError, ValueError) as e:
+            print("[reports] 讀取 GitHub Issue 失敗：", e)
+            if _reports["items"] is None:
+                raise HTTPException(502, "暫時讀不到處理進度，請稍後再試") from None
+        else:
+            src = _cur().execute("SELECT source FROM corrections").fetchall() if _has_table("corrections") else []
+            live = feedback.live_numbers([s for (s,) in src])
+            _reports.update(at=time.monotonic(), items=feedback.public_reports(issues, live, _public_place))
+    return JSONResponse(_reports["items"], headers={"Vercel-CDN-Cache-Control": f"max-age={REPORTS_MAX_AGE}"})
+
+
+@app.get("/reports")
+def reports():
+    return FileResponse(STATIC / "reports.html")
 
 
 def _track(bg: BackgroundTasks | None, fields: dict[str, int], uid: str | None = None) -> None:

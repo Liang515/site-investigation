@@ -161,3 +161,43 @@ def apply_comments(fb: dict, comments: list[dict]) -> tuple[dict, list[str]]:
             fb.update(fix)
             used.append("、".join(f"{k}={v}" for k, v in fix.items()))
     return validate(fb), used
+
+
+# ── 公開的處理進度（網頁 /reports）：只給編號、日期、類型、地點（到路或巷）與狀態，使用者填的文字一律不公開 ──
+LIVE_LABEL = "已上線"  # 不是靠校正表解決的（例：改用使用執照、修程式），上線後人工加這個標籤
+REJECT_LABELS = ("查無依據", "重複回報", "無法重現", "資料來源限制")  # 加在不採用的 Issue 上，會當成原因公開
+_LIVE_REF = re.compile(r"回報 #(\d+)")
+
+
+def live_numbers(sources: list[str | None]) -> set[int]:
+    """校正表 source 欄提到的回報編號：這一版資料已經套用的回報。"""
+    return {int(n) for s in sources for n in _LIVE_REF.findall(s or "")}
+
+
+def public_status(issue: dict, fb: dict, live: set[int]) -> tuple[str, str]:
+    """GitHub Issue（REST 格式）→（狀態, 原因）。狀態：待查證、已採用、已上線、已處理、未採用。"""
+    labels = {lb["name"] for lb in issue.get("labels") or []}
+    if issue["number"] in live or LIVE_LABEL in labels:
+        return "已上線", ""
+    if issue["state"] == "open":
+        return ("已採用" if APPROVE_LABEL in labels else "待查證"), ""
+    reason = next((x for x in REJECT_LABELS if x in labels), "")
+    if reason or issue.get("state_reason") in ("not_planned", "duplicate"):
+        return "未採用", reason
+    if APPROVE_LABEL in labels:
+        return "已採用", ""
+    # 沒有「採用」標籤就關閉：樓層回報＝不採用；其他類型由人工處理，處理完直接關閉
+    return ("未採用" if fb["kind"] == "floors" and not fb["quick"] else "已處理"), ""
+
+
+def public_reports(issues: list[dict], live: set[int], place) -> list[dict]:
+    """公開清單，新的在前。place(地址) → 可公開的地點；不是回報格式的 Issue 略過。"""
+    out = []
+    for i in sorted(issues, key=lambda i: -i["number"]):
+        fb = None if "pull_request" in i else parse_issue(i.get("body") or "")
+        if not fb:
+            continue
+        status, reason = public_status(i, fb, live)
+        out.append({"number": i["number"], "created": i["created_at"], "kind": "標記有誤" if fb["quick"] else KINDS[fb["kind"]],
+                    "place": place(fb["address"]) or NO_PLACE, "status": status, "reason": reason})
+    return out
