@@ -165,6 +165,7 @@ def apply_comments(fb: dict, comments: list[dict]) -> tuple[dict, list[str]]:
 
 # ── 公開的處理進度（網頁 /reports）：只給編號、日期、類型、地點（到路或巷）與狀態，使用者填的文字一律不公開 ──
 LIVE_LABEL = "已上線"  # 不是靠校正表解決的（例：改用使用執照、修程式），上線後人工加這個標籤
+TEST_LABEL = "測試"  # 測試用的回報：加這個標籤就不出現在公開進度頁
 REJECT_LABELS = ("查無依據", "重複回報", "無法重現", "資料來源限制")  # 加在不採用的 Issue 上，會當成原因公開
 _LIVE_REF = re.compile(r"回報 #(\d+)")
 
@@ -191,9 +192,11 @@ def public_status(issue: dict, fb: dict, live: set[int]) -> tuple[str, str]:
 
 
 def public_reports(issues: list[dict], live: set[int], place) -> list[dict]:
-    """公開清單，新的在前。place(地址) → 可公開的地點；不是回報格式的 Issue 略過。"""
+    """公開清單，新的在前。place(地址) → 可公開的地點；不是回報格式的 Issue、標了「測試」的略過。"""
     out = []
     for i in sorted(issues, key=lambda i: -i["number"]):
+        if TEST_LABEL in {lb["name"] for lb in i.get("labels") or []}:
+            continue
         fb = None if "pull_request" in i else parse_issue(i.get("body") or "")
         if not fb:
             continue

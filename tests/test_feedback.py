@@ -178,3 +178,10 @@ def test_public_reports_hide_user_text():
     assert [r["number"] for r in got] == [2, 1]
     assert set(got[0]) == {"number", "created", "kind", "place", "status", "reason"}
     assert "祕密" not in str(got) and "example.com" not in str(got) and got[0]["place"] == feedback.NO_PLACE
+
+
+def test_public_reports_skip_test_label():
+    """標了「測試」的 Issue 不出現在公開進度頁（Issue 本身留著，拿掉標籤就恢復）。"""
+    fb = _fb()
+    issues = [_issue(1, fb, "closed", ["測試"]), _issue(2, fb, labels=["採用", "測試"]), _issue(3, fb)]
+    assert [r["number"] for r in feedback.public_reports(issues, set(), lambda addr: "")] == [3]
