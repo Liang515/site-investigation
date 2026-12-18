@@ -9,6 +9,7 @@ import json
 import re
 
 MARKER = "sitefloor-feedback"
+AUTO_MARKER = "sitefloor-autoreview"  # 自動審核留言（sitefloor.autoreview）的記號
 APPROVE_LABEL = "採用"
 KINDS = {  # 回報類型 → 顯示名稱；舊回報沒有類型，當作樓層
     "floors": "樓層錯誤",
@@ -154,8 +155,8 @@ def apply_comments(fb: dict, comments: list[dict]) -> tuple[dict, list[str]]:
     修正後不合理（例：地上 0 層）就丟 ValueError。"""
     fb, used = dict(fb), []
     for c in sorted(comments, key=lambda c: c.get("createdAt") or ""):
-        if c.get("authorAssociation") not in TRUSTED:
-            continue
+        if c.get("authorAssociation") not in TRUSTED or AUTO_MARKER in (c.get("body") or ""):
+            continue  # 自動審核留言裡的數字是比對結果，不是修正
         fix = corrections(c.get("body") or "")
         if fix:
             fb.update(fix)

@@ -125,6 +125,7 @@ data/raw/              原始資料（不進版控）
 - 校正表的 `height_m`（選填，公尺）：地圖改用實際高度畫，用在一層很高的建物（例：大巨蛋 64 m、高雄巨蛋 42 m）。有人工校正的 OSM 建物一定會畫，不會被臺北建照外框蓋掉。
 - 網頁結果卡片「樓層有誤？回報正確樓層」→ `POST /api/feedback`（每 IP 每小時 5 次）→ 在私人 repo 開一張 GitHub Issue（GitHub 會寄信通知），並推播到 ntfy 頻道。設定放在 Vercel 環境變數 `FEEDBACK_GITHUB_REPO`、`FEEDBACK_GITHUB_TOKEN`（只開該 repo 的 Issues 讀寫權限的 fine-grained token）、`NTFY_TOPIC`；本機用 `data/state/notify.json` 的 `github_repo`、`github_token`、`ntfy_topic`。
 - 審核：在 Issue 查證後加標籤「採用」（要修正就留言，例：「改成 18 層」「地下 3 層」「地址：…」；只採用 repo 擁有者與協作者的留言，後面的蓋前面的），不採用直接關閉。接著在本機執行 `uv run python -m sitefloor.review`：寫進上面的 CSV（同一門牌會取代舊的）、重建資料並跑部署前檢查、留言並關閉 Issue，最後 `scripts/deploy.sh`。`--list` 列出待處理的回報，`--dry-run` 只預覽。
+- 自動審核（`sitefloor.autoreview`，每 30 分鐘一次，不用 AI 或付費服務）：回報有樓層或年份數字時，用門牌座標查地政建物登記（`sitefloor.easymap`）比對。登記和回報一致 → 24 小時後自動採用；登記和網站一致、和回報不同 → 24 小時後關閉；其他 → 14 天後關閉。標籤「暫緩」可擋下，「採用」不等 24 小時。每天最多查 5 則、自動採用 2 則；連續失敗 3 次停用並推播（`--resume` 恢復）。其他類型留給人工。`--try 編號` 只試審不留言。
 - 公開處理進度（`/reports`）：讀私人 repo 最近 100 張 Issue（快取 10 分鐘），只公開編號、日期、類型、狀態與地點（到路或巷）。校正表 `source` 有「回報 #編號」且已部署，或有「已上線」標籤（不是靠校正表解決的）→ 已上線；有「採用」標籤 → 已採用；不採用時關閉，可加標籤「查無依據」「重複回報」「無法重現」「資料來源限制」當成公開的原因；其他類型處理完直接關閉 → 已處理。
 - 分級與正確性檢查：`sitefloor.tiers` 把建物分四級，`sitefloor.audit` 比對各來源找出疑似有錯的建物；每週更新自動跑（第 1 級每週、第 2 級每月、第 3／4 級依縣市輪流），查證流程見 `docs/audit.md`。
 - 缺口盤點：`uv run python -m sitefloor.gaps` → `data/reports/gaps.md`（各類型樓層有無）、`missing_landmarks.csv`（有名稱、樓層未知的地標清單），每週更新也會跑。
