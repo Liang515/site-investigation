@@ -4,6 +4,8 @@
   per='Y' 年、'Q' 季，t＝期間第一天；grp＝大樓、華廈、公寓、透天、套房、全部
   只收實價登錄的買賣、有單價的住宅；排除特殊交易（SPECIAL：親友、僅車位、政府標售、分件登記、含增建等）
   車位價格未拆分的交易（PARK_UNSPLIT）照算：2013 年以來大樓、華廈約三到四成（2025 年臺中、桃園過半），排除會讓樣本偏向沒車位的舊屋
+  透天的持分常拆成多筆申報（每筆只有幾 m²）：同門牌同期間、面積不到 SHARE_MAX_M2 的合併成一筆（取單價中位數），
+  否則一間房子就能拉走整區的中位數。整戶成交與其他型態（一個門牌很多戶）不併
 - stats_bldg(county, town, dim, bucket, n)：有實價紀錄的門牌（一個門牌號≈一棟）的屋齡、型態、構造、總樓層分布
   每個門牌取最近一筆有該欄位的紀錄（含租賃：只用建物欄位，不用價格）
 - stats_risk(county, town, doors, flood, flood_deep, fault, landslide, debris, liq_high, liq_mid, liq_low,
@@ -18,6 +20,7 @@ M2_PER_PING = 3.305785  # 1 坪＝3.305785 m²（獨立定義，不拉進 trades
 
 START_YEAR = 2013  # 實價登錄 2012 年 8 月開始，第一個完整年度
 FIRE_FAR_M = 3000  # 離最近消防隊超過這個距離（直線）算「偏遠」
+SHARE_MAX_M2 = 60  # 透天單筆建物面積小於這個值，視為可能是持分
 
 GROUPS = ["全部", "大樓", "華廈", "公寓", "透天", "套房"]
 # 分布圖的類別順序（stats_bldg.bucket）
@@ -55,15 +58,19 @@ UNION ALL SELECT county, town, * EXCLUDE (county, town) FROM src WHERE town IS N
 PRICE_SQL = f"""
 CREATE OR REPLACE TABLE stats_price AS
 WITH sale AS (
-    SELECT county, town, {GROUP} AS grp, trade_date, unit_price * {M2_PER_PING} AS ppp FROM trades
+    SELECT county, town, {GROUP} AS grp, trade_date, unit_price * {M2_PER_PING} AS ppp,
+           CASE WHEN btype = '透天厝' AND total_area < {SHARE_MAX_M2} THEN base ELSE rowid::VARCHAR END AS deal
+    FROM trades
     WHERE kind = '買賣' AND source = '實價登錄' AND unit_price > 0
       AND trade_date BETWEEN DATE '{START_YEAR}-01-01' AND current_date
       AND NOT regexp_matches(coalesce(note, ''), '{SPECIAL}')
 ),
 src AS (
-    SELECT county, town, grp, 'Y' AS per, date_trunc('year', trade_date) AS t, ppp FROM sale WHERE grp IS NOT NULL
+    SELECT county, town, grp, 'Y' AS per, date_trunc('year', trade_date) AS t, median(ppp) AS ppp
+    FROM sale WHERE grp IS NOT NULL GROUP BY county, town, grp, date_trunc('year', trade_date), deal
     UNION ALL
-    SELECT county, town, grp, 'Q', date_trunc('quarter', trade_date), ppp FROM sale WHERE grp IS NOT NULL
+    SELECT county, town, grp, 'Q', date_trunc('quarter', trade_date), median(ppp)
+    FROM sale WHERE grp IS NOT NULL GROUP BY county, town, grp, date_trunc('quarter', trade_date), deal
 ),
 lv AS ({LEVELS}),
 both_grp AS (SELECT * FROM lv UNION ALL SELECT * REPLACE ('全部' AS grp) FROM lv)

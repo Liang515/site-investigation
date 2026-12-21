@@ -11,7 +11,7 @@ def _con():
     con = duckdb.connect()
     con.execute("""CREATE TABLE trades (county VARCHAR, town VARCHAR, base VARCHAR, btype VARCHAR, structure VARCHAR,
         built_year INT, total_floors INT, trade_date DATE, kind VARCHAR, source VARCHAR, unit_price DOUBLE, note VARCHAR,
-        park_n SMALLINT, park_price DOUBLE)""")
+        park_n SMALLINT, park_price DOUBLE, total_area DOUBLE)""")
     rows = []
     big = "住宅大樓(11層含以上有電梯)"
     for i, p in enumerate([300_000, 310_000, 320_000, 330_000, 340_000]):  # 元／m²
@@ -48,6 +48,29 @@ def test_price_levels_and_filters():
     assert con.execute(q, ["臺北市", "", "全部"]).fetchall()[0][0] == 8  # 鄉鎮不明的透天只算進縣市
     assert con.execute(q, ["全國", "", "透天"]).fetchall()[0][0] == 1
     assert not con.execute("SELECT count(*) FROM stats_price WHERE grp IS NULL OR town IS NULL").fetchall()[0][0]
+
+
+def test_house_shares_count_once():
+    """透天的持分拆成多筆申報：同門牌同期間只算一筆，不讓一間房子拉走整區中位數；整戶與其他型態不併。"""
+    con = _con()
+    def add(base, btype, date, price, area):
+        con.execute("INSERT INTO trades (county, town, base, btype, trade_date, kind, source, unit_price, total_area) "
+                    "VALUES ('新北市', '板橋區', ?, ?, ?, '買賣', '實價登錄', ?, ?)", [base, btype, date, price, area])
+    for i in range(5):
+        add(f"整戶{i}號", "透天厝", "2024-02-01", 100_000 + i, 150)
+    for m in (4, 4, 5, 5, 5, 5, 8, 8):
+        add("持分1號", "透天厝", f"2024-{m:02d}-01", 2_000_000, 2.5)
+    for _ in range(3):
+        add("建案1號", "透天厝", "2024-02-01", 100_000, 200)  # 多戶共用門牌：各算一筆
+        add("大樓1號", "住宅大樓(11層含以上有電梯)", "2024-02-01", 100_000, 30)  # 一個門牌很多戶：各算一筆
+    q = ("SELECT t::VARCHAR, n, p50 FROM stats_price WHERE county = '新北市' AND town = '板橋區' AND grp = ? AND per = ? "
+         "ORDER BY t")
+    stats.build(con)
+    assert con.execute(q, ["透天", "Y"]).fetchall() == [("2024-01-01", 9, round(100_001 * stats.M2_PER_PING))]
+    assert [r[:2] for r in con.execute(q, ["透天", "Q"]).fetchall()] == [
+        ("2024-01-01", 8), ("2024-04-01", 1), ("2024-07-01", 1)]  # 每季各自合併
+    assert con.execute(q, ["大樓", "Y"]).fetchall()[0][1] == 3
+    assert con.execute(q, ["全部", "Y"]).fetchall()[0][1] == 12
 
 
 def test_bldg_one_row_per_door():
