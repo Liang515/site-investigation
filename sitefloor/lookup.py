@@ -813,7 +813,7 @@ TRADE_RECORDS_MAX = 300  # 價格圖要用到歷年紀錄；表格只先列最�
 _RECORDS_SQL = f"""
 WITH tr AS (SELECT unnest(?::VARCHAR[]) AS county, unnest(?::VARCHAR[]) AS town, unnest(?::VARCHAR[]) AS base)
 SELECT t.base, t.trade_date, t.floor, t.total_floors, t.btype, t.kind, t.total_price, t.unit_price, t.park_price,
-       t.note, t.source, t.total_area, t.main_area,
+       t.note, t.source, t.total_area, t.main_area, t.bldg_n,
        {stats.GROUP.replace("btype", "t.btype")} AS grp,  -- 價格圖：和區域統計同一套建物型態與特殊交易規則
        regexp_matches(coalesce(t.note, ''), '{stats.SPECIAL}') AS special,
        {stats.PARK_UNSPLIT.replace("park_", "t.park_")} AS park_unsplit
@@ -827,8 +827,9 @@ QUALIFY row_number() OVER (PARTITION BY t.base, t.trade_date, t.floor, round(t.t
 ORDER BY t.trade_date DESC NULLS LAST, t.base, t.floor
 LIMIT {TRADE_RECORDS_MAX}
 """
-# 部署檔還沒有面積欄位（trades 重建前匯出的）：面積留空；更舊的連車位個數也沒有：不標車位價格未拆分
-_RECORDS_SQL_NO_AREA = _RECORDS_SQL.replace("t.total_area, t.main_area", "NULL AS total_area, NULL AS main_area")
+# 舊部署檔缺欄位時依序退回：沒有建物筆數（留空）→ 也沒有面積（留空）→ 連車位個數也沒有（不標車位價格未拆分）
+_RECORDS_SQL_NO_BLDG = _RECORDS_SQL.replace("t.bldg_n", "NULL AS bldg_n")
+_RECORDS_SQL_NO_AREA = _RECORDS_SQL_NO_BLDG.replace("t.total_area, t.main_area", "NULL AS total_area, NULL AS main_area")
 _RECORDS_SQL_NO_PARK = _RECORDS_SQL_NO_AREA.replace(stats.PARK_UNSPLIT.replace("park_", "t.park_"), "false")
 
 
@@ -864,13 +865,13 @@ def trade_records(con: duckdb.DuckDBPyConnection, doors, *, has_price: bool | No
     cs = [r[0] for r in rows]
     ts = [r[1] or "" for r in rows]
     bs = [r[2] for r in rows]
-    try:
-        cur = con.execute(_RECORDS_SQL, [cs, ts, bs])
-    except duckdb.BinderException:
+    for sql in (_RECORDS_SQL, _RECORDS_SQL_NO_BLDG, _RECORDS_SQL_NO_AREA, _RECORDS_SQL_NO_PARK):
         try:
-            cur = con.execute(_RECORDS_SQL_NO_AREA, [cs, ts, bs])
+            cur = con.execute(sql, [cs, ts, bs])
+            break
         except duckdb.BinderException:
-            cur = con.execute(_RECORDS_SQL_NO_PARK, [cs, ts, bs])
+            if sql is _RECORDS_SQL_NO_PARK:
+                raise
     cols = [c[0] for c in cur.description]
     out = []
     for rec in cur.fetchall():

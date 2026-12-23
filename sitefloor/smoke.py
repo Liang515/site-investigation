@@ -105,6 +105,9 @@ def main() -> int:
     if not con.execute("SELECT count(*) FROM duckdb_columns() WHERE table_name = 'trades' AND column_name = 'total_area'"
                        ).fetchall()[0][0]:
         bad.append("成交紀錄缺面積欄位（先跑 python -m sitefloor.trades 再 export）")
+    if not con.execute("SELECT count(*) FROM duckdb_columns() WHERE table_name = 'trades' AND column_name = 'bldg_n'"
+                       ).fetchall()[0][0]:
+        bad.append("成交紀錄缺建物筆數欄位（先跑 python -m sitefloor.trades 再 export）")
     # 舊版匯出：缺成交價格、缺地圖方柱表、row group 順序亂掉
     if not lookup(con, "臺北市大安區辛亥路三段3號").get("trades"):
         bad.append("查不到成交紀錄（部署檔缺成交價格欄位，可能是舊版匯出）")

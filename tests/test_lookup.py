@@ -161,6 +161,12 @@ def test_trade_records():
                           ('臺北市', '大安區', '信義路三段1號', 9, '2026-05-01', '買賣', 22000000, '實價登錄', 1, 2000000)""")
     got = trade_records(con, one)
     assert [r["park_unsplit"] for r in got[:4]] == [False, True, False, False]
+    # 一次買賣多筆建物：帶出建物筆數；舊部署檔沒有這個欄位時留空，其他照列
+    con.execute("UPDATE trades SET bldg_n = 12, total_area = 2400 WHERE floor = 9")
+    assert (trade_records(con, one)[0]["bldg_n"], trade_records(con, one)[1]["bldg_n"]) == (12, None)
+    con.execute("ALTER TABLE trades DROP COLUMN bldg_n")
+    old = trade_records(con, one)[0]
+    assert (old["bldg_n"], old["total_area"]) == (None, 2400)
     # 舊部署檔沒有車位個數欄位：照列，不標
     con.execute("ALTER TABLE trades DROP COLUMN park_n")
     assert [r["park_unsplit"] for r in trade_records(con, one)[:2]] == [False, False]

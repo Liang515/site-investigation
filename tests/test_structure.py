@@ -44,11 +44,19 @@ def test_to_trades_prices():
 def test_park_count_and_area():
     import pandas as pd
 
-    from sitefloor.trades import M2_PER_PING, first_col, park_count, to_trades
+    from sitefloor.trades import (
+        M2_PER_PING,
+        bldg_count,
+        first_col,
+        park_count,
+        to_trades,
+    )
 
     assert park_count("土地1建物1車位2") == 2  # 實價登錄
     assert park_count("土地:1建物:1車位:1") == 1 and park_count("土地:1建物:1車位:") == 0  # 臺北週報（空白＝0）
     assert park_count("土地1建物1車位0") == 0 and park_count(None) is None
+    assert bldg_count("土地2建物12車位0") == 12 and bldg_count("土地:1建物:1車位:") == 1
+    assert bldg_count("土地:1建物:車位:") == 0 and bldg_count(None) is None
     df = pd.DataFrame({"車位移轉總面積(平方公尺)": ["1"]})
     assert first_col(df, "車位移轉總面積平方公尺", "車位移轉總面積(平方公尺)") == "車位移轉總面積(平方公尺)"
     assert first_col(df, "x") is None
@@ -57,6 +65,6 @@ def test_park_count_and_area():
     df = pd.DataFrame([{"a": "臺北市大安區信義路三段1號", "f": "五層", "t": "十層", "b": None, "s": None, "y": None,
                         "d": "1150101", "c": "土地1建物1車位1", "pa": "10"}])
     r = to_trades(df, **cols).iloc[0]
-    assert (r.park_n, r.park_area) == (1, 10)
+    assert (r.park_n, r.park_area, r.bldg_n) == (1, 10, 1)
     r = to_trades(df, **cols, wan=True).iloc[0]  # 週報面積是坪
     assert abs(r.park_area - 10 * M2_PER_PING) < 0.01

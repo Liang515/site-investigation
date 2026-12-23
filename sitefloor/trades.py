@@ -120,6 +120,13 @@ def park_count(text) -> int | None:
     return (int(m.group(1)) if m.group(1) else 0) if m else None
 
 
+def bldg_count(text) -> int | None:
+    """交易筆棟數 → 建物筆數：「土地2建物12車位0」、臺北週報「土地:1建物:1車位:2」（空白＝0）。
+    一筆＝一個建號，不等於戶數：獨立登記的車位、附屬空間也各算一筆。"""
+    m = re.search(r"建物:?(\d*)", str(text or ""))
+    return (int(m.group(1)) if m.group(1) else 0) if m else None
+
+
 def first_col(df: pd.DataFrame, *names: str) -> str | None:
     """各期實價登錄檔的欄位名不一樣（例：車位移轉總面積平方公尺／車位移轉總面積(平方公尺)）：回傳第一個存在的。"""
     return next((n for n in names if n in df), None)
@@ -135,7 +142,7 @@ def to_trades(df: pd.DataFrame, *, county: str, address: str, town: str | None,
     """把任一實價來源（欄位名不同）轉成 trades 表的欄位。
 
     價格一律存成元、元／m²；wan＝來源的總價是萬元、單價是萬元／坪、面積是坪（臺北市實價週報）。
-    count＝交易筆棟數（取車位個數 park_n）；park_area＝車位面積（存成 m²）。
+    count＝交易筆棟數（取車位個數 park_n、建物筆數 bldg_n）；park_area＝車位面積（存成 m²）。
     total_area＝建物總面積（含公設、車位）、main_area＝主建物、aux_areas＝附屬建物與陽台（加總）；都存成 m²。
     """
     k_total, k_unit = (1e4, 1e4 / M2_PER_PING) if wan else (1, 1)
@@ -164,6 +171,7 @@ def to_trades(df: pd.DataFrame, *, county: str, address: str, town: str | None,
             "park_price": _scaled(r.get(park_price), k_total, zero=True) if park_price else None,
             "note": (r.get(note) or None) if note else None,
             "park_n": park_count(r.get(count)) if count else None,
+            "bldg_n": bldg_count(r.get(count)) if count else None,
             "park_area": _scaled(r.get(park_area), k_area, zero=True) if park_area else None,
             "total_area": _scaled(r.get(total_area), k_area) if total_area else None,
             "main_area": _scaled(r.get(main_area), k_area) if main_area else None,
@@ -171,7 +179,8 @@ def to_trades(df: pd.DataFrame, *, county: str, address: str, town: str | None,
         })
     out = pd.DataFrame(rows)
     return out.astype({"floor": "Int16", "total_floors": "Int16", "built_year": "Int16", "unit_price": "Float64",
-                       "total_price": "Float64", "park_price": "Float64", "park_n": "Int16", "park_area": "Float64",
+                       "total_price": "Float64", "park_price": "Float64", "park_n": "Int16", "bldg_n": "Int16",
+                       "park_area": "Float64",
                        "total_area": "Float64", "main_area": "Float64", "aux_area": "Float64"})
 
 

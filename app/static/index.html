@@ -2013,11 +2013,16 @@ const M2_PER_PING = 3.305785, TRADES_SHOWN = 5;
 const areaTxt = m2 => `${Math.round(m2).toLocaleString("zh-TW")} m²（${Math.round(m2 / M2_PER_PING).toLocaleString("zh-TW")} 坪）`;
 const ping = m2 => (m2 / M2_PER_PING).toFixed(1);
 const wan = x => x == null ? "—" : Math.round(x / 1e4).toLocaleString("zh-TW");
+// 一次買賣多筆建物（整棟、多戶）：申報的樓層只取得到第一個，改標建物筆數。
+// 一筆＝一個建號，不等於戶數；2 筆常是一戶加獨立登記的車位或附屬空間，只加註、樓層照列
+const MULTI_BLDG = 3;
+const floorTxt = (n, floor) => n >= MULTI_BLDG ? `${esc(n)} 筆建物` : floor != null ? `${esc(floor)} 樓` : "";
+const bldgNote = n => n >= MULTI_BLDG ? `${n} 筆建物一起成交，總價與坪數是合計，不是單戶` : n === 2 ? "含 2 筆建物（可能是兩戶，或獨立登記的車位、附屬空間）" : "";
 function tradeRows(ts, showBase) {
   return ts.map(t => {
-    const extra = [showBase ? t.base : "", t.park_price > 0 ? `含車位 ${wan(t.park_price)} 萬` : t.park_unsplit ? "含車位，車位價格未拆分（每坪單價偏低）" : "", t.kind === "預售屋" ? "預售屋" : "",
+    const extra = [showBase ? t.base : "", bldgNote(t.bldg_n), t.park_price > 0 ? `含車位 ${wan(t.park_price)} 萬` : t.park_unsplit ? "含車位，車位價格未拆分（每坪單價偏低）" : "", t.kind === "預售屋" ? "預售屋" : "",
                    (t.note || "").replace(/[；;\s]+$/, "")].filter(Boolean).join("；");
-    return `<tr><td>${esc(t.trade_date || "—")}</td><td class="n">${t.floor != null ? `${esc(t.floor)} 樓` : "—"}</td>
+    return `<tr><td>${esc(t.trade_date || "—")}</td><td class="n">${floorTxt(t.bldg_n, t.floor) || "—"}</td>
       <td class="n">${t.total_area ? `${ping(t.total_area)}${t.main_area ? `<small class="tmain">主 ${ping(t.main_area)}</small>` : ""}` : "—"}</td>
       <td class="n">${wan(t.total_price)} 萬</td>
       <td class="n">${t.unit_price ? `${(t.unit_price * M2_PER_PING / 1e4).toFixed(1)} 萬` : "—"}</td></tr>
@@ -2053,7 +2058,7 @@ async function tradeChart(cardEl, r) {
   try { charts = await import("/charts.js?v=3"); } catch { return; }
   const grp = Object.entries(ok.reduce((a, t) => (a[t.grp] = (a[t.grp] || 0) + 1, a), {})).sort((a, b) => b[1] - a[1])[0][0];
   const pts = ok.filter(t => t.grp === grp).map(t => [charts.ms(t.trade_date), t.unit_price * M2_PER_PING,
-    { date: t.trade_date, floor: t.floor, total: t.total_price }]);
+    { date: t.trade_date, floor: floorTxt(t.bldg_n, t.floor), total: t.total_price }]);
   const byYear = {};
   for (const [x, val] of pts) (byYear[new Date(x).getUTCFullYear()] ||= []).push(val);
   const years = Object.keys(byYear).map(Number).filter(y => byYear[y].length >= 2).sort();
@@ -2092,7 +2097,7 @@ async function tradeChart(cardEl, r) {
     height: 170,
     yFmt: v => `${Math.round(v / 1e4)}萬`,
     tipFmt: v => `${wanPing(v)}/坪`,
-    dotFmt: ([, y, m]) => `<b>${esc(m.date)}${m.floor != null ? ` · ${esc(m.floor)} 樓` : ""}</b><br>單價 ${wanPing(y)}/坪${m.total ? `<br>總價 ${wan(m.total)} 萬` : ""}`,
+    dotFmt: ([, y, m]) => `<b>${esc(m.date)}${m.floor ? ` · ${m.floor}` : ""}</b><br>單價 ${wanPing(y)}/坪${m.total ? `<br>總價 ${wan(m.total)} 萬` : ""}`,
     label: "這棟的每坪單價",
   });
   const statsBtn = cardEl.querySelector(".trades-stats-link");

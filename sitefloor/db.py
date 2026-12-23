@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS trades (
     total_price DOUBLE, park_price DOUBLE,  -- 總價、車位總價（元；租賃為月租金）
     note VARCHAR,  -- 備註（特殊交易、含增建等）
     park_n SMALLINT, park_area DOUBLE,  -- 車位個數（交易筆棟數）、車位面積（m²）
+    bldg_n SMALLINT,  -- 建物筆數（交易筆棟數；一筆＝一個建號，不等於戶數）
     total_area DOUBLE, main_area DOUBLE, aux_area DOUBLE  -- 建物總面積（含公設、車位）、主建物、附屬建物＋陽台（m²）
 );
 -- 舊資料庫補欄位（CREATE TABLE IF NOT EXISTS 不會加新欄位）
@@ -42,6 +43,7 @@ ALTER TABLE trades ADD COLUMN IF NOT EXISTS total_price DOUBLE;
 ALTER TABLE trades ADD COLUMN IF NOT EXISTS park_price DOUBLE;
 ALTER TABLE trades ADD COLUMN IF NOT EXISTS note VARCHAR;
 ALTER TABLE trades ADD COLUMN IF NOT EXISTS park_n SMALLINT;
+ALTER TABLE trades ADD COLUMN IF NOT EXISTS bldg_n SMALLINT;
 ALTER TABLE trades ADD COLUMN IF NOT EXISTS park_area DOUBLE;
 ALTER TABLE trades ADD COLUMN IF NOT EXISTS total_area DOUBLE;
 ALTER TABLE trades ADD COLUMN IF NOT EXISTS main_area DOUBLE;
