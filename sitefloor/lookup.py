@@ -533,7 +533,8 @@ def _resolve(r, covered: set[str]) -> dict:
 def _landmark_floors(df: pd.DataFrame) -> None:
     """門牌落在有手工模型的地標裡、樓層只靠推估時：推估取的是周邊建物，不套到地標上
     （改用地標樓層表，沒有就當未知；和點選地圖上的地標一致）。"""
-    est = df.osm_uid.isin(list(MODELS)) & df.source.fillna("").str.startswith("推估")
+    guess = df.source.fillna("").str.startswith("推估")
+    est = df.osm_uid.isin(list(MODELS)) & guess | df.osm_uid.isin(list(MODEL_FLOORS)) & (guess | df.source.isna())
     for i in df.index[est]:
         f = MODEL_FLOORS.get(df.at[i, "osm_uid"])
         df.loc[i, ["floors_above", "source", "confidence"]] = [f, "地標資料" if f else None, "中" if f else "無"]

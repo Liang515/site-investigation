@@ -35,7 +35,7 @@ import shapely
 from sitefloor import permit_split
 from sitefloor.db import connect
 from sitefloor.lookup import TP_PERMIT_SOURCE
-from sitefloor.models import MODELS, _meters
+from sitefloor.models import MODEL_FLOORS, MODELS, _meters
 from sitefloor.render import (
     TOWER_MAX_SHARE,
     _inter_area,
@@ -234,7 +234,7 @@ def check(r: dict, today: dt.date, overlap_with: str | None, shared: str | None 
             issues.append(("floors_conflict", text))
     if shared and "f_trade" in r and r["f_trade"] is None and r.get("f_permit") is not None and r["f_permit"] == r.get("floors"):
         issues.append(("permit_shared", shared))
-    if tier in (1, 2) and r.get("floors") is None and r.get("uid") not in MODELS:
+    if tier in (1, 2) and r.get("floors") is None and r.get("uid") not in MODELS and r.get("uid") not in MODEL_FLOORS:
         issues.append(("floors_unknown", "查不到樓層"))
     py, ty = r.get("permit_year") or r.get("city_year"), r.get("trade_year")
     if py and ty and py - ty >= YEAR_GAP:

@@ -227,3 +227,22 @@ def test_podium_under_parts():
     assert podium_under_parts(24, [(38, None, 140, 24, None, "osm:p")]) == 24
     assert podium_under_parts(105, [(20, None, 105, None, None, "osm:p")]) is None
     assert podium_under_parts(None, [(38, None, 140, 24, None, "osm:p")]) is None
+
+
+def test_model_floors_used_by_lookup_and_audit():
+    """只補樓層、沒有立體模型的地標：查地址用補的樓層（周邊推估或查無都蓋掉，實際來源不蓋），稽核不再列查不到樓層。"""
+    import datetime as dt
+
+    import pandas as pd
+
+    from sitefloor.audit import check
+    from sitefloor.lookup import _landmark_floors
+
+    uid = "osm:305544904"
+    df = pd.DataFrame({"osm_uid": [uid, uid, uid, "osm:other"], "floors_above": [4, None, 12, None],
+                       "source": ["推估：附近", None, "使用執照", None], "confidence": ["低", "無", "高", "無"], "note": [""] * 4})
+    _landmark_floors(df)
+    assert df.floors_above[:3].tolist() == [15, 15, 12] and pd.isna(df.floors_above[3])
+    row = {"tier": 1, "floors": None}
+    assert not check(row | {"uid": uid}, dt.date(2026, 12, 25), None)
+    assert check(row | {"uid": "osm:other"}, dt.date(2026, 12, 25), None)[0][0] == "floors_unknown"
