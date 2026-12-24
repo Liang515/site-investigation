@@ -29,11 +29,25 @@ MINOR_FLOORS = 2
 MINOR_GAP = 4
 
 
-def minor(permit, levels) -> bool:
+CAMPUS_SHARE = 8  # 校園：使照建築面積是外框的幾倍以上，使照講的是整個校園（或別棟校舍）
+_SMALL_NAME = re.compile(r"(警衛|守衛|傳達|收發|警衛亭)室?$|\d號出口$")
+
+
+def campus(name, building, area, bldg_area) -> bool:
+    """學校的使照套到校園裡的小外框，或任何使照套到警衛室、車站出口：不採用使照樓層。
+    住宅不適用：社區一張使照好幾棟通常一樣高，和實價八成相符；學校只有四分之一和 OSM 相符（2026-12-25）。"""
+    if isinstance(name, str) and _SMALL_NAME.search(name):
+        return True
+    return building == "school" and bool(area and bldg_area) and bldg_area >= CAMPUS_SHARE * area
+
+
+def minor(permit, levels, building=None) -> bool:
     """使照只有 1–2 層、OSM 標註卻高 4 層以上：使照多半是大樓後來的小增建，不能當整棟的樓層
-    （有實價可對照的 9 棟裡 8 棟是 OSM 對，2026-12-25）。"""
+    （有實價可對照的 9 棟裡 8 棟是 OSM 對，2026-12-25）。校舍的 1 層使照多半是風雨走廊、球場頂蓋，差 2 層就算。"""
     if any(x is None or math.isnan(x) for x in (permit, levels)):
         return False
+    if building == "school" and permit == 1 and levels >= 3:
+        return True
     return permit <= MINOR_FLOORS and levels - permit >= MINOR_GAP
 
 

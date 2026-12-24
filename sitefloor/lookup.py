@@ -434,7 +434,7 @@ def _resolve(r, covered: set[str]) -> dict:
     #   > 附近 100 公尺實價（以上都沒有的門牌，多為透天：一致 91%、七成以上 64%；2026-11-10）> 同路 ±40 號一致（82%）
     tp_ok = (not _na(b) and str(r.b_source).startswith(TP_PERMIT_SOURCE) and r.mrank == 0 and r.lvl in (1, 2))
     own_permit = r.p_floors if not _na(r.p_floors) and r.p_exact else r.o_permit  # 門牌自己的，或同一棟其他門牌的使照
-    p_minor = permit_split.minor(*(None if _na(x) else int(x) for x in (r.p_floors, r.o_floors)))
+    p_minor = permit_split.minor(*(None if _na(x) else int(x) for x in (r.p_floors, r.o_floors)), r.o_btype)
     if not _na(r.c_floors):
         floors, src, conf = r.c_floors, "人工校正", "高"
         notes.append(f"人工校正（依據：{r.c_source or '未註明'}）")
@@ -473,7 +473,7 @@ def _resolve(r, covered: set[str]) -> dict:
         notes.append(f"本門牌無實價，取使用執照 {r.p_no}" + ("" if r.p_exact else "（主號）"))
         if not _na(b) and int(b) != int(r.p_floors):
             notes.append(f"建物圖 {int(b)} 層、使照 {int(r.p_floors)} 層，採使照")
-    elif tp_ok and not (p_minor and permit_split.minor(int(b), int(r.o_floors))):
+    elif tp_ok and not (p_minor and permit_split.minor(int(b), int(r.o_floors), r.o_btype)):
         # 臺北建照套繪圖對實價完全相符 95.8%（2026-11-04，6,676 門牌）；但一張建照一個外框，
         # 同建照裡較低的附屬建物（例：富邦 A25 美術館）會拿到最高樓層，所以給「中」不給「高」
         floors, src, conf = b, r.b_source, "中"

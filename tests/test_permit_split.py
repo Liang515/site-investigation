@@ -90,9 +90,22 @@ def test_lookup_takes_permit_when_osm_agrees():
     con.execute(derive.SQL)
     r = lookup(con, "臺中市西區甲路1號")
     assert r["floors_above"] == 10 and "小增建" in r["note"]
+    # 學校：1 層使照、OSM 3 層、門牌點又落在同一張 1 層建照的外框內，仍採 OSM
+    con.execute("UPDATE osm_buildings SET levels = 3, building = 'school', permit_floors = NULL")
+    con.execute("INSERT INTO buildings (uid, floors_above, source) VALUES ('tp:1', 1, '臺北市建照套繪圖')")
+    con.execute("UPDATE addresses SET bldg_uid = 'tp:1', match = 'within'")
+    assert lookup(con, "臺中市西區甲路1號")["floors_above"] == 3
+
+
+def test_campus_permit():
+    assert permit_split.campus(None, "school", 100, 900) and permit_split.campus("警衛室", "public", 30, None)
+    assert permit_split.campus("捷運某站2號出口", "transportation", 30, None)
+    assert not permit_split.campus("信義樓", "school", 1000, 2000)
+    assert not permit_split.campus(None, "apartments", 100, 5000)  # 社區各棟通常一樣高
 
 
 def test_minor_permit():
+    assert permit_split.minor(1, 3, "school") and not permit_split.minor(1, 3, "yes")
     assert permit_split.minor(1, 10) and permit_split.minor(2, 6)
     assert not permit_split.minor(2, 5) and not permit_split.minor(3, 14) and not permit_split.minor(1, None)
 

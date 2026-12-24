@@ -15,6 +15,7 @@ PODIUM_STOREY = 7  # 裙樓每層最多幾公尺（用來判斷 OSM 標的高度
 PODIUM_TOWER_SHARE = 0.4  # 沒有塔樓外框可用時，塔樓占裙樓面積的比例（近似）
 PODIUM_TOWER_MAX = 2500  # 塔樓外框的面積上限（m²）
 MODEL_OVERLAP = 0.05  # 建照外框和立體模型的外框重疊超過這個比例才算同一張建照
+SAME_IOU = 1 / 3  # 兩個外框的重疊占聯集這個比例以上：不同圖資畫的同一棟，位置有偏移（相鄰的兩棟不會疊這麼多）
 NESTED_SHARE = 0.8  # 小外框有這麼多落在已畫的大外框裡（又不是塔樓）：同一棟畫了兩次，不畫小的
 
 
@@ -36,6 +37,12 @@ def part_extent(levels, min_level, height, min_height, parent_floors=None):
     else:
         base = min_height or 0
     return base, top
+
+
+def podium_under_parts(height, parts) -> float | None:
+    """外框標的高度剛好是某個分棟的底部：外框剩下的部分是裙樓，畫到這個高度就好（整棟樓層數是塔樓的）。
+    parts：[(樓層, 底下空的樓層, 高度, 底部高度, …)]。"""
+    return height if height and any(p[3] and abs(p[3] - height) <= 1 for p in parts) else None
 
 
 def _inter_area(a, b) -> float:
@@ -188,10 +195,16 @@ def resolve_overlaps(osm: list[tuple], city_rows: list[tuple], modeled: set[str]
     return city, drop_osm
 
 
+def _same_iou(a, b) -> bool:
+    inter = _inter_area(a, b)
+    return inter > 0 and inter / (a.area + b.area - inter) >= SAME_IOU
+
+
 def _drop_nested(osm: list[tuple], city: list[tuple], drop_osm: set[int], keep: set[str]) -> list[tuple]:
     """同一棟畫了兩次（地圖上一大一小的內外圈）：小外框有 NESTED_SHARE 以上落在要畫的大外框裡就不畫，
     會直接加進 drop_osm、回傳拿掉後的市府外框。例外照畫：比大外框高出 TOWER_MARGIN 層以上的（裙樓上的塔樓）、
-    大外框樓層未知而小的知道（樓層資訊只在小的上）、人工校正或有手工模型的（keep）。"""
+    大外框樓層未知而小的知道（樓層資訊只在小的上）、人工校正或有手工模型的（keep）。
+    位置偏移、只疊到一部分的同一棟（SAME_IOU）：樓層未知的不畫；樓層差一層內的只畫大的；差更多的分不出哪個對，照畫。"""
     import shapely
 
     drawn = [("osm", i, o[0], o[1], o[4]) for i, o in enumerate(osm) if i not in drop_osm] + \
@@ -210,15 +223,22 @@ def _drop_nested(osm: list[tuple], city: list[tuple], drop_osm: set[int], keep: 
             continue
         w = min(bx[a][2], bx[b][2]) - max(bx[a][0], bx[b][0])
         h = min(bx[a][3], bx[b][3]) - max(bx[a][1], bx[b][1])
-        if w > 0 and h > 0 and w * h >= NESTED_SHARE * area[a]:
+        if w > 0 and h > 0 and w * h >= area[a] / 2:  # SAME_IOU 成立時，重疊至少是小外框的一半
             bigger[a].append(b)
+    gone: set[int] = set()  # 樓層未知、和知道樓層的外框是同一棟
+    for a, bs in bigger.items():
+        for b in bs:
+            if (drawn[a][3] is None) != (drawn[b][3] is None) and _same_iou(geoms[a], geoms[b]):
+                gone.add(a if drawn[a][3] is None else b)
+    gone = {k for k in gone if drawn[k][2] not in keep}
     kept: set[int] = set()
     gone_city: set[int] = set()
     for k in sorted(range(len(drawn)), key=lambda k: (-area[k], k)):  # 大的先決定
         kind, i, uid, f, g = drawn[k]
-        nested = uid not in keep and any(
+        nested = k in gone or uid not in keep and any(
             j in kept and not (f is not None and (drawn[j][3] is None or f > drawn[j][3] + TOWER_MARGIN))
-            and _inter_area(g, geoms[j]) / area[k] >= NESTED_SHARE
+            and (_inter_area(g, geoms[j]) / area[k] >= NESTED_SHARE
+                 or (f is not None and drawn[j][3] is not None and abs(f - drawn[j][3]) <= 1 and _same_iou(g, geoms[j])))
             for j in bigger.get(k, ()))
         if not nested:
             kept.add(k)

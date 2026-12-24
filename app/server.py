@@ -53,6 +53,7 @@ from sitefloor.render import (
     inner_tower,
     part_extent,
     part_parents,
+    podium_under_parts,
     podiums,
     resolve_overlaps,
     with_podium_floors,
@@ -868,6 +869,9 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
             g = shapely.difference(g, shapely.union_all([p[4] for p in parts[u]]))
             if g.is_empty or g.area == 0:
                 continue
+            if low := podium_under_parts(h, parts[u]):
+                feats.append(_feature_json(len(feats), shapely.to_geojson(g), uid=u, floors=f, h=low, name=name, src="osm"))
+                continue
         elif i in podium:
             lv, has_tower = podium[i]
             low = extrude_height(lv, None)
@@ -1250,6 +1254,8 @@ def _osm_building(uid: str, risk: bool = True) -> dict:
         note.append(name)
     if levels is not None and tf is not None and levels != tf:
         note.append(f"OSM 標 {levels} 層、實價登錄 {tf} 層，採實價登錄")
+    if osm_btype_raw == "construction":
+        note.append("OSM 標為施工中" + ("，樓層是規劃值" if src == "OpenStreetMap" and levels is not None else ""))
     if h is not None:
         note.append(f"OSM 標高 {h:g} m（地圖高度統一用 樓層×3.2m）")
     ob = osm_btype(osm_btype_raw)

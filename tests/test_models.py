@@ -251,3 +251,15 @@ def test_grand_hyatt_pool_deck_stays_low():
     low, high = grand_hyatt_taipei(g)
     pool = shapely.Point(121.56263, 25.0355)
     assert shapely.Polygon(low[0][0]).contains(pool) and not shapely.Polygon(high[0][0]).contains(pool)
+
+
+def test_vghtpe_wings_stay_inside_outline():
+    import shapely
+
+    from sitefloor.models import vghtpe_zhongzheng
+
+    g = shapely.box(121.5194, 25.1196, 121.5209, 25.1210)
+    segs = vghtpe_zhongzheng(g)
+    assert segs[-1][2] == 112.2 and [z0 for _, z0, _ in segs] == [0, 18, 100]
+    areas = [shapely.Polygon(r[0]).area for r, _, _ in segs]
+    assert areas[0] > areas[1] > areas[2]

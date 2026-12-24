@@ -434,7 +434,15 @@ def main():
             if rmask.any():
                 b.loc[rmask, "trade_floors"] = None
                 print(f"  重建建物改採新使照樓層（略過舊屋實價）：{int(rmask.sum()):,} 棟")
-    small = [permit_split.minor(*(None if pd.isna(x) else int(x) for x in v)) for v in zip(b.permit_floors, b.levels)]
+    if has_permits:
+        ba = dict(con.execute("""SELECT o.osm_uid, max(p.bldg_area) FROM door_osm o JOIN permits p USING (county, town, base)
+                                 WHERE NOT p.small GROUP BY 1""").fetchall())
+        yard = [f is not None and not pd.isna(f) and permit_split.campus(n, k, a, ba.get(u))
+                for u, n, k, f, a in zip(b.uid, b.name, b.building, b.permit_floors, b.geometry.to_crs(3826).area)]
+        b.loc[yard, "permit_floors"] = None
+        print(f"  整個校園的使照套到小外框、不採用：{sum(yard):,} 棟")
+    small = [permit_split.minor(*(None if pd.isna(x) else int(x) for x in v), k)
+             for *v, k in zip(b.permit_floors, b.levels, b.building)]
     b.loc[small, "permit_floors"] = None
     print(f"  使照只是小增建、改用 OSM 樓層：{sum(small):,} 棟")
     lose = [permit_split.outvoted(*(None if pd.isna(x) else int(x) for x in v))

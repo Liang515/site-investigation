@@ -205,3 +205,25 @@ def test_part_parents():
     assert part_parents(con) == set()  # 沒有分棟表
     con.execute("CREATE TABLE osm_parts AS SELECT 'osm:p1' AS uid, 'osm:a' AS parent_uid")
     assert part_parents(con) == {"osm:a"}
+
+
+def test_offset_duplicates_drawn_once():
+    """不同圖資畫的同一棟、位置偏移：樓層未知的不畫、差一層內只畫大的；差更多或只是相鄰的照畫。"""
+    def draw(f_osm, f_city, shift):
+        city, drop = resolve_overlaps([("osm:a", f_osm, None, None, _sq(0, 0, 40))], [("tc:1", f_city, "臺中市建物圖", _sq(shift * 1e-5, 0, 38))],
+                                      set(), set(), "臺北市建照")
+        return 1 - len(drop), len(city)
+
+    assert draw(None, 4, 17) == (0, 1)
+    assert draw(None, 4, 34) == (1, 1)
+    two = [("osm:a", 5, None, None, _sq(0, 0, 40)), ("osm:b", 4, None, None, _sq(17e-5, 0, 38)), ("osm:c", 12, None, None, _sq(0, 17e-5, 38))]
+    assert resolve_overlaps(two, [], set(), set(), "臺北市建照")[1] == {1}
+    assert resolve_overlaps(two, [], set(), {"osm:b"}, "臺北市建照")[1] == set()
+
+
+def test_podium_under_parts():
+    from sitefloor.render import podium_under_parts
+
+    assert podium_under_parts(24, [(38, None, 140, 24, None, "osm:p")]) == 24
+    assert podium_under_parts(105, [(20, None, 105, None, None, "osm:p")]) is None
+    assert podium_under_parts(None, [(38, None, 140, 24, None, "osm:p")]) is None

@@ -39,6 +39,7 @@ from sitefloor.models import MODELS, _meters
 from sitefloor.render import (
     TOWER_MAX_SHARE,
     _inter_area,
+    _same_iou,
     part_parents,
     podiums,
     resolve_overlaps,
@@ -194,6 +195,8 @@ def overlaps(con, targets: set[str]) -> dict[str, str]:
             if (small[0].area < TOWER_MAX_SHARE * big[0].area and small[1] is not None
                     and (big[1] is None or small[1] > big[1])):
                 continue  # 較小的外框比較高：裙樓上的塔樓，畫出來是對的
+            if None not in (small[1], big[1]) and small[1] < big[1] and not _same_iou(g, h):
+                continue  # 旁邊較矮的附屬建物壓到一部分：藏在高的裡面，看不出來
             if h.area and _inter_area(g, h) / min(g.area, h.area) >= OVERLAP_SHARE:
                 out[u] = v
                 break

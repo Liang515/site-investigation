@@ -519,6 +519,21 @@ def taipei_marriott(g) -> list[tuple[list, float, float]]:
     return podium_blocks(g, 45, 145, (121.55928, 25.08053), 0, [(-56, -28, -16, 41)])
 
 
+def vghtpe_zhongzheng(g) -> list[tuple[list, float, float]]:
+    """臺北榮總中正樓（1989）：地上 24 層、總高 112.2 m（院史館、維基百科）；1–4 樓是滿版裙樓，5 樓以上為病房，
+    平面是中央方塔加四個風車狀側翼。位置量自正射影像，側翼比中央塔略低（高度約略）。"""
+    import shapely
+
+    origin = (121.52013, 25.12035)
+
+    def box(x0, y0, x1, y1):
+        return shapely.Polygon(_local(*origin, -4, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]))
+
+    core = box(-35, -21, 31, 49)
+    wings = shapely.union_all([core, box(-47, 18, 8, 68), box(7, 23, 55, 60), box(-55, -35, -3, -4), box(15, -51, 50, 7)])
+    return [(_coords(g), 0, 18), (_coords(wings.intersection(g)), 18, 100), (_coords(core), 100, 112.2)]
+
+
 def grand_hyatt_taipei(g) -> list[tuple[list, float, float]]:
     """君悅酒店：高 85 m（OSM）；ㄇ字形主樓，中間是屋頂泳池的低樓層（高度約略）。"""
     import shapely
@@ -562,6 +577,7 @@ MODELS = {
     "osm:233331393": nangang_station,
     "osm:420492856": taipei_marriott,
     "osm:137077760": grand_hyatt_taipei,
+    "osm:243435193": vghtpe_zhongzheng,
     "osm:442195153": taipei_dome,
     "osm:244001544": taipei_arena,
     "osm:34170948": kaohsiung_85,
