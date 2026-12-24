@@ -473,18 +473,18 @@ def taipei_council(g) -> list[tuple[list, float, float]]:
 def apple_xinyi_a13(g) -> list[tuple[list, float, float]]:
     """Apple 信義A13（2019，Foster + Partners）：地上 1 層的玻璃展館，碳纖維薄屋頂四邊懸挑。
     OSM 外框是屋頂範圍（約 41×24 m、圓角）；玻璃牆往內縮約 5 m，東西兩端各一座石材核心撐住屋頂。
-    總高約 6 m，與內縮距離都是依照片裡屋頂寬度的比例估算；屋頂邊緣比中間薄，分兩層畫。"""
+    玻璃牆高 20 英尺（約 6.1 m，開幕報導）；屋頂厚度與內縮距離依照片比例估算，屋頂邊緣比中間薄，分兩層畫。"""
     import shapely
 
     m, back = _meters(g)
     m = m.buffer(-4, join_style="mitre").buffer(4)  # 外框的斜切角改成圓角
     glass = m.buffer(-5)
-    segs = [(_coords(back(glass)), 0, 5.2)]
+    segs = [(_coords(back(glass)), 0, 6.1)]
     x0, _, x1, _ = glass.bounds
     core_w, core_d, out = 6, 10, 0.8  # 石材核心：寬、深、凸出玻璃牆外的距離
     for a, b in ((x0 - out, x0 - out + core_w), (x1 + out - core_w, x1 + out)):
-        segs.append((_coords(back(shapely.box(a, -core_d / 2, b, core_d / 2))), 0, 5.2))
-    segs += [(_coords(back(m.buffer(-2.5))), 5.2, 5.6), (_coords(back(m)), 5.6, 6)]
+        segs.append((_coords(back(shapely.box(a, -core_d / 2, b, core_d / 2))), 0, 6.1))
+    segs += [(_coords(back(m.buffer(-2.5))), 6.1, 6.5), (_coords(back(m)), 6.5, 6.9)]
     return segs
 
 

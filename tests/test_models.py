@@ -219,7 +219,7 @@ def test_apple_xinyi_a13_is_low_pavilion_with_overhanging_roof():
     from sitefloor.models import apple_xinyi_a13
     g = shapely.MultiPolygon([shapely.box(121.56775, 25.03596, 121.56816, 25.03618)])  # 約 41×24 m
     segs = apple_xinyi_a13(g)
-    assert max(z1 for _, _, z1 in segs) == 6
+    assert max(z1 for _, _, z1 in segs) == 6.9
     polys = [(shapely.Polygon(ring[0], ring[1:]), z0) for ring, z0, _ in segs]
     assert all(p.is_valid and p.area > 0 for p, _ in polys)
     roof = polys[-1][0]
