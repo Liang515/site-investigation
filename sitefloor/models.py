@@ -504,6 +504,26 @@ def podium_blocks(g, podium: float, top: float, origin: tuple[float, float], deg
     return segs
 
 
+def stepped(g, tiers: list[tuple[float, float]]) -> list[tuple[list, float, float]]:
+    """依使用執照的逐層面積畫退縮：tiers＝[(樓地板面積 m², 頂部高度 m)…] 由下往上。
+    外框往內縮到面積相符（形狀沿用外框、置中；實際偏哪一側執照沒有寫）。"""
+    m, back = _meters(g)
+    segs, z = [], 0.0
+    for area, top in tiers:
+        lo, hi = 0.0, 100.0
+        for _ in range(30):  # 二分搜尋內縮距離
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if m.buffer(-mid, join_style="mitre").area > area else (lo, mid)
+        segs.append((_coords(back(m.buffer(-hi, join_style="mitre"))), z, top))
+        z = top
+    return segs
+
+
+def splendor_taichung(g) -> list[tuple[list, float, float]]:
+    """台中金典酒店：裙樓 13 層約 3,500 m²、16 層以上塔樓約 2,100 m²，總高 126.15 m（使用執照 087中工建使字第00600號逐層概要）。"""
+    return stepped(g, [(3500, 56.8), (2900, 65.3), (2110, 121.0), (465, 126.15)])
+
+
 def taipei_city_hall_station(g) -> list[tuple[list, float, float]]:
     """市府轉運站（統一時代百貨＋W 飯店）：總高 150 m（中文維基）；飯店塔樓在東側，西側是 7 層左右的百貨裙樓。"""
     return podium_blocks(g, 35, 150, (121.5651, 25.04054), -2, [(28, -22, 78, 29)])
@@ -578,6 +598,7 @@ MODELS = {
     "osm:964271873": diamond_towers_c,
     "osm:229737339": taipei_council,
     "osm:671744410": apple_xinyi_a13,
+    "osm:343612907": splendor_taichung,
     "osm:312729918": taipei_city_hall_station,
     "osm:233331393": nangang_station,
     "osm:420492856": taipei_marriott,
