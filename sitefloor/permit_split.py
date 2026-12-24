@@ -51,6 +51,14 @@ def minor(permit, levels, building=None) -> bool:
     return permit <= MINOR_FLOORS and levels - permit >= MINOR_GAP
 
 
+def borrowed(permit, levels, *, own: bool) -> bool:
+    """之號門牌沒有自己的使照、借主號的，樓層又和所在 OSM 建物差兩層以上：多半是同一地址的別棟，改用 OSM
+    （有實價可對照的 17 棟裡 OSM 對 11 棟、借來的使照對 2 棟，2026-12-25）。own：同棟有門牌自己的使照。"""
+    if own or any(x is None or math.isnan(x) for x in (permit, levels)):
+        return False
+    return abs(permit - levels) >= 2
+
+
 def heights(floor_areas) -> dict[str, tuple[int, float]]:
     """逐層面積文字 → {棟別: (地上樓層, 最大一層的面積)}；「共用」不算一棟。"""
     out: dict[str, tuple[int, float]] = {}

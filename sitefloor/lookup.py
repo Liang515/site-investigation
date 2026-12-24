@@ -435,6 +435,9 @@ def _resolve(r, covered: set[str]) -> dict:
     tp_ok = (not _na(b) and str(r.b_source).startswith(TP_PERMIT_SOURCE) and r.mrank == 0 and r.lvl in (1, 2))
     own_permit = r.p_floors if not _na(r.p_floors) and r.p_exact else r.o_permit  # 門牌自己的，或同一棟其他門牌的使照
     p_minor = permit_split.minor(*(None if _na(x) else int(x) for x in (r.p_floors, r.o_floors)), r.o_btype)
+    # 借主號的使照和所在建物差很多：別棟的（osm.py 同一規則，該棟的 permit_floors 已是空的）
+    p_other = _na(r.o_permit) and permit_split.borrowed(*(None if _na(x) else int(x) for x in (r.p_floors, r.o_floors)),
+                                                        own=not _na(r.p_exact) and bool(r.p_exact))
     if not _na(r.c_floors):
         floors, src, conf = r.c_floors, "人工校正", "高"
         notes.append(f"人工校正（依據：{r.c_source or '未註明'}）")
@@ -467,7 +470,7 @@ def _resolve(r, covered: set[str]) -> dict:
         if _is_factory(r.b_btype, r.so_btype):
             conf = "中"
             notes.append("工廠／倉庫的同棟推估準確率約 8 成，信心降一級")
-    elif not _na(r.p_floors) and not p_minor:
+    elif not _na(r.p_floors) and not p_minor and not p_other:
         floors, src = r.p_floors, r.p_source
         conf = "高" if r.p_source in PERMIT_HIGH and r.p_exact else "中"
         notes.append(f"本門牌無實價，取使用執照 {r.p_no}" + ("" if r.p_exact else "（主號）"))
@@ -478,6 +481,9 @@ def _resolve(r, covered: set[str]) -> dict:
         # 同建照裡較低的附屬建物（例：富邦 A25 美術館）會拿到最高樓層，所以給「中」不給「高」
         floors, src, conf = b, r.b_source, "中"
         notes.append("本門牌無實價，取臺北市建照套繪圖（對實價驗證完全相符約 96%；同一建照的低矮附屬建物可能被高估）")
+    elif p_other:
+        floors, src, conf = r.o_floors, "OpenStreetMap", "低"
+        notes.append(f"主號的使用執照 {r.p_no} 是 {int(r.p_floors)} 層，和所在建物差很多，應是同地址的別棟；取所在 OSM 建物標註的樓層")
     elif p_minor:
         floors, src, conf = r.o_floors, "OpenStreetMap", "低"
         notes.append(f"使用執照 {r.p_no} 只有 {int(r.p_floors)} 層，應是後來的小增建；取所在 OSM 建物標註的樓層")

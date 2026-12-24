@@ -122,3 +122,10 @@ def test_outline_info_converts_missing_values():
     info = outline_info(b)
     assert info["osm:1"][:2] == (None, None) and info["osm:2"][:2] == ("B棟", 3)
     assert permit_split.match({"A棟": (14, 500), "B棟": (3, 80)}, *info["osm:1"]) is None
+
+
+def test_borrowed_permit():
+    """之號借主號的使照，和所在 OSM 建物差兩層以上：是同地址的別棟，改用 OSM。"""
+    assert permit_split.borrowed(3, 11, own=False) and permit_split.borrowed(11, 2, own=False)
+    assert not permit_split.borrowed(3, 11, own=True)
+    assert not permit_split.borrowed(3, 4, own=False) and not permit_split.borrowed(3, None, own=False)

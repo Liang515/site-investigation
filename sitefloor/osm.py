@@ -368,15 +368,16 @@ def main():
     # 棟內門牌的實價樓層眾數；平手取較高（mode() 平手每次結果不同）
     tf = con.execute("""
         SELECT uid, floors AS trade_floors FROM (
-            SELECT uid, floors, count(*) AS k FROM (
-                -- 門牌本身沒有實價時用主號（5之1號 → 5號），和地址查詢與使照的規則一樣
-                SELECT o.osm_uid AS uid, o.base, t.floors
+            SELECT uid, floors, count(*) AS k, own FROM (
+                -- 門牌本身沒有實價時用主號（5之1號 → 5號），和地址查詢與使照的規則一樣；
+                -- 同棟有門牌自己的實價時只看自己的（和使照相符 24／37，連借來的一起投票 11／37，2026-12-25）
+                SELECT o.osm_uid AS uid, o.base, t.floors, (t.base = o.base) AS own
                 FROM door_osm o JOIN door_trade t ON t.county = o.county AND t.town = o.town
                      AND t.base IN (o.base, regexp_replace(o.base, '之\\d+號$', '號'))
                 QUALIFY row_number() OVER (PARTITION BY o.county, o.town, o.base
                                            ORDER BY (t.base = o.base) DESC) = 1)
             GROUP BY ALL)
-        QUALIFY row_number() OVER (PARTITION BY uid ORDER BY k DESC, floors DESC) = 1""").df()
+        QUALIFY row_number() OVER (PARTITION BY uid ORDER BY own DESC, k DESC, floors DESC) = 1""").df()
     b = b.merge(tf, on="uid", how="left")
     b.loc[b.building.isin(NO_TRADE_FLOORS), "trade_floors"] = None
     mark_small_permits(con, b)
@@ -386,18 +387,18 @@ def main():
     has_permits = con.execute(
         "SELECT count(*) FROM information_schema.tables WHERE table_name = 'permits'").fetchall()[0][0]
     pf = con.execute("""
-        SELECT uid, floors AS permit_floors FROM (
-            SELECT uid, floors, count(*) AS k FROM (
+        SELECT uid, floors AS permit_floors, own AS permit_own FROM (
+            SELECT uid, floors, count(*) AS k, own FROM (
                 -- 門牌本身沒有使照時用主號（201之19號 → 201號），和地址查詢的規則一樣
-                SELECT o.osm_uid AS uid, o.base, p.floors_above AS floors
+                SELECT o.osm_uid AS uid, o.base, p.floors_above AS floors, (p.base = o.base) AS own
                 FROM door_osm o JOIN permits p ON p.county = o.county AND p.town = o.town
                      AND p.base IN (o.base, regexp_replace(o.base, '之\\d+號$', '號'))
                 WHERE p.floors_above BETWEEN 1 AND 110 AND NOT p.small
                 QUALIFY row_number() OVER (PARTITION BY o.county, o.town, o.base
                                            ORDER BY (p.base = o.base) DESC, p.year DESC) = 1)
             GROUP BY ALL)
-        QUALIFY row_number() OVER (PARTITION BY uid ORDER BY k DESC, floors DESC) = 1""").df() if has_permits \
-        else pd.DataFrame(columns=["uid", "permit_floors"])
+        QUALIFY row_number() OVER (PARTITION BY uid ORDER BY own DESC, k DESC, floors DESC) = 1""").df() if has_permits \
+        else pd.DataFrame(columns=["uid", "permit_floors", "permit_own"])
     b = b.merge(pf, on="uid", how="left")
     b.loc[b.building.isin(NO_TRADE_FLOORS), "permit_floors"] = None
     # 原址拆除重建：非變更使照竣工年明顯晚於實價建築完成年且樓層增加時，不採舊屋實價樓層，改用新使照樓層
@@ -441,6 +442,10 @@ def main():
                 for u, n, k, f, a in zip(b.uid, b.name, b.building, b.permit_floors, b.geometry.to_crs(3826).area)]
         b.loc[yard, "permit_floors"] = None
         print(f"  整個校園的使照套到小外框、不採用：{sum(yard):,} 棟")
+    other = [permit_split.borrowed(None if pd.isna(p) else int(p), None if pd.isna(lv) else int(lv), own=not pd.isna(o) and bool(o))
+             for p, lv, o in zip(b.permit_floors, b.levels, b.permit_own)]
+    b.loc[other, "permit_floors"] = None
+    print(f"  主號的使照是別棟、改用 OSM 樓層：{sum(other):,} 棟")
     small = [permit_split.minor(*(None if pd.isna(x) else int(x) for x in v), k)
              for *v, k in zip(b.permit_floors, b.levels, b.building)]
     b.loc[small, "permit_floors"] = None
