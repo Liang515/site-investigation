@@ -31,6 +31,7 @@
 | floors_unknown | 第 1、2 級查不到樓層 |
 | year_suspect | 執照年比實價的建築完成年晚 5 年以上（可能是改建、增建的執照） |
 | height_ratio | OSM 高度 ÷ 樓層 不合理 |
+| permit_shared | 樓層只靠使照，那張使照蓋了好幾棟、分不出這個外框是哪一棟 |
 | permit_small | 有使照因建築面積太小沒採用 |
 | stale_check | 人工校正超過查證期限（第 1 級 1 年、第 2 級 2 年） |
 

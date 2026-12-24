@@ -362,6 +362,9 @@ def test_tp_building_enriched_by_tp_build_permits(monkeypatch):
         got = server._building("tp:4270")
         assert got["floors_below"] == 5 and got["year"] == 2008 and got["year_kind"] == "竣工年（使照）"
         assert got["usage"] == "學校" and got["usage_floors"] == "B5–16F 學校"
+        con.execute("UPDATE buildings SET floors_above = 2")  # 同一張使照的矮棟：不列高棟的逐層用途
+        low = server._building("tp:4270")
+        assert low["usage"] == "學校" and low["usage_floors"] is None
         assert got["zoning"] == "公共設施用地（大專用地）"
         assert got["addresses"] == ["大安區忠孝東路三段1號"] and got["liquefaction"] == "中潛勢"
         assert "risk_note" not in got

@@ -27,6 +27,7 @@ import pandas as pd
 import pyogrio
 import shapely
 
+from sitefloor import permit_split
 from sitefloor.db import connect
 from sitefloor.derive import btype_mode_sql
 
@@ -241,7 +242,14 @@ FROM door_osm o JOIN (
 """
 
 
+STANDING_SALES = 2  # 新使照發出後舊屋的買賣筆數達到這個數：舊屋還在，不是原址重建
 SMALL_PERMIT = 0.25  # 使照建築面積不到 OSM 外框面積的這個比例 → 使照講的是附屬小建物
+
+
+def outline_info(b: gpd.GeoDataFrame) -> dict[str, tuple]:
+    """{uid: (名稱, OSM 樓層, 外框 m²)}，缺值一律轉成 None（permit_split 不用 pandas）。"""
+    return {u: (n if isinstance(n, str) else None, None if pd.isna(lv) else int(lv), a)
+            for u, n, lv, a in zip(b.uid, b.name, b.levels, b.geometry.to_crs(3826).area)}
 
 
 def mark_small_permits(con, b: gpd.GeoDataFrame):
@@ -372,6 +380,8 @@ def main():
     b = b.merge(tf, on="uid", how="left")
     b.loc[b.building.isin(NO_TRADE_FLOORS), "trade_floors"] = None
     mark_small_permits(con, b)
+    n_split = permit_split.apply(con, outline_info(b))
+    print(f"  一張使照好幾棟：{n_split:,} 門牌改用所在那棟的樓層")
     # 棟內門牌的使用執照樓層眾數（permits.py 要先跑；地圖上色和建物卡片用，和地址查詢的使照樓層一致）
     has_permits = con.execute(
         "SELECT count(*) FROM information_schema.tables WHERE table_name = 'permits'").fetchall()[0][0]
@@ -406,12 +416,31 @@ def main():
                 WHERE tr.built_year IS NOT NULL GROUP BY 1
             )
             SELECT p.uid FROM ob_p p JOIN ob_t t USING (uid) WHERE p.pyr > t.tyr + 5""").fetchall()}
+        # 新使照之後還有好幾筆舊屋買賣，表示舊屋還在（新大樓蓋在旁邊、門牌點落進同一個外框），不算重建；
+        # OSM 標的就是新使照樓層時照樣採新使照
+        standing = {u for (u,) in con.execute(f"""
+            WITH ob_p AS (
+                SELECT o.osm_uid AS uid, max(p.year) AS pyr
+                FROM door_osm o JOIN permits p USING (county, town, base)
+                WHERE NOT p.small AND coalesce(p.permit_no, '') NOT LIKE '%變使%' AND p.year IS NOT NULL GROUP BY 1
+            )
+            SELECT o.osm_uid FROM door_osm o JOIN trades tr USING (county, town, base) JOIN ob_p p ON p.uid = o.osm_uid
+            WHERE tr.kind = '買賣' AND tr.built_year < p.pyr - 5 AND year(tr.trade_date) > p.pyr
+            GROUP BY 1 HAVING count(*) >= {STANDING_SALES}""").fetchall()}
+        rebuilt_uids -= standing - set(b.uid[b.levels.notna() & (b.levels == b.permit_floors)])
         if rebuilt_uids:
             rmask = (b.uid.isin(rebuilt_uids) & b.trade_floors.notna() & b.permit_floors.notna()
                      & (b.permit_floors >= b.trade_floors + 2))
             if rmask.any():
                 b.loc[rmask, "trade_floors"] = None
                 print(f"  重建建物改採新使照樓層（略過舊屋實價）：{int(rmask.sum()):,} 棟")
+    small = [permit_split.minor(*(None if pd.isna(x) else int(x) for x in v)) for v in zip(b.permit_floors, b.levels)]
+    b.loc[small, "permit_floors"] = None
+    print(f"  使照只是小增建、改用 OSM 樓層：{sum(small):,} 棟")
+    lose = [permit_split.outvoted(*(None if pd.isna(x) else int(x) for x in v))
+            for v in zip(b.trade_floors, b.permit_floors, b.levels)]
+    b.loc[lose, "trade_floors"] = None
+    print(f"  使照與 OSM 一致、實價不同，採使照：{sum(lose):,} 棟")
     # 旅館點位與多邊形：補上無名非住宅建物的單一旅館名稱，並寫入 osm_hotels 供 names.build() 納入搜尋
     h_pts = assign_hotel_points(read_hotel_points(), b)
     res_uids = {u for (u,) in con.execute(f"""

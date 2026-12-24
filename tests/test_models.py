@@ -187,7 +187,12 @@ def test_diamond_towers_three_towers_and_podium():
     """台北之星三棟大樓：A、B 雙塔共 4 層裙樓＋中庭空橋＋左右兩座獨立 30 層塔樓（124.2 m）；C 棟 31 層（125.4 m）。"""
     import shapely
 
-    from sitefloor.models import MODEL_FLOORS, MODELS, diamond_towers_ab, diamond_towers_c
+    from sitefloor.models import (
+        MODEL_FLOORS,
+        MODELS,
+        diamond_towers_ab,
+        diamond_towers_c,
+    )
 
     g_ab = shapely.box(121.54142, 25.04118, 121.54236, 25.04139)  # 約 95×23 m
     segs_ab = diamond_towers_ab(g_ab)
@@ -223,3 +228,26 @@ def test_apple_xinyi_a13_is_low_pavilion_with_overhanging_roof():
     assert all(roof.contains(w) for w in walls)  # 屋頂四邊懸挑
     assert shapely.union_all(walls).area < 0.6 * roof.area
     assert MODELS["osm:671744410"] is apple_xinyi_a13
+
+
+def test_podium_blocks_clips_towers_to_outline():
+    import shapely
+
+    from sitefloor.models import podium_blocks
+
+    g = shapely.box(121.5, 25.0, 121.501, 25.001)  # 約 101×111 m
+    segs = podium_blocks(g, 30, 140, (121.5005, 25.0005), 0, [(10, -20, 40, 20), (45, -10, 90, 10), (200, 0, 220, 20)])
+    assert [(z0, z1) for _, z0, z1 in segs] == [(0, 30), (30, 140), (30, 140)]  # 完全在外框外的不畫
+    for rings, _, _ in segs[1:]:
+        assert g.buffer(1e-9).covers(shapely.Polygon(rings[0]))
+
+
+def test_grand_hyatt_pool_deck_stays_low():
+    import shapely
+
+    from sitefloor.models import grand_hyatt_taipei
+
+    g = shapely.box(121.562, 25.0349, 121.5632, 25.0358)
+    low, high = grand_hyatt_taipei(g)
+    pool = shapely.Point(121.56263, 25.0355)
+    assert shapely.Polygon(low[0][0]).contains(pool) and not shapely.Polygon(high[0][0]).contains(pool)

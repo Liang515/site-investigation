@@ -7,6 +7,14 @@ TOWER_MARGIN = 2  # OSM 建物比臺北建照外框高出這麼多層以上，�
 TOWER_MAX_SHARE = 0.5  # 塔樓外框要小於建照外框的這個比例；差不多大的是同一棟、只是樓層不同
 MINOR_PERMIT_FLOORS = 2  # 建照外框只有 1–2 層、OSM 同位置高很多：多半是舊大樓後來的增建小建照
 CITY_COVERED_MAX = 0.3  # 市府外框被 OSM 建物蓋住超過此比例就改畫 OSM
+PODIUM_FLOORS = (2, 7)  # OSM 標註在這個範圍、實價或使照卻高很多的大外框：OSM 畫的是裙樓
+PODIUM_GAP = 8  # 門牌的樓層比 OSM 標註高出這麼多層以上才算
+PODIUM_AREA = 2000  # 外框要大於這個面積（m²）：高樓的標準層很少這麼大
+PODIUM_AREA_INNER = 800  # 框裡另外有塔樓外框時，佐證較強，門檻放低
+PODIUM_STOREY = 7  # 裙樓每層最多幾公尺（用來判斷 OSM 標的高度是裙樓還是塔樓的）
+PODIUM_TOWER_SHARE = 0.4  # 沒有塔樓外框可用時，塔樓占裙樓面積的比例（近似）
+PODIUM_TOWER_MAX = 2500  # 塔樓外框的面積上限（m²）
+MODEL_OVERLAP = 0.05  # 建照外框和立體模型的外框重疊超過這個比例才算同一張建照
 NESTED_SHARE = 0.8  # 小外框有這麼多落在已畫的大外框裡（又不是塔樓）：同一棟畫了兩次，不畫小的
 
 
@@ -40,6 +48,69 @@ def _inter_area(a, b) -> float:
         return shapely.intersection(shapely.make_valid(a), shapely.make_valid(b)).area
 
 
+def podiums(osm: list[tuple], levels: dict[str, float], skip: set[str]) -> dict[int, tuple[int, bool]]:
+    """OSM 只畫了裙樓、門牌樓層卻是塔樓的大外框 {索引: (裙樓樓層, 框裡有沒有塔樓外框)}（地圖與 audit.py 共用）。
+    osm 同 resolve_overlaps；levels：OSM 標註的樓層；skip：人工校正、有立體模型或分棟的 uid（照原樣畫）。
+    整塊拉到塔樓高度會變成比實際大好幾倍的量體，所以裙樓照 OSM 樓層畫：框裡有塔樓外框就由它畫塔樓，
+    沒有的話用 inner_tower 內縮（位置與大小是近似）。OSM 標的高度也只有裙樓高時，外框就是裙樓本身，不加塔樓。"""
+    import shapely
+
+    cand = [i for i, (u, f, _, _, g) in enumerate(osm)
+            if u not in skip and f is not None and (lv := levels.get(u)) is not None
+            and PODIUM_FLOORS[0] <= lv <= PODIUM_FLOORS[1] and f - lv >= PODIUM_GAP
+            and g is not None and _area_m2(g) >= PODIUM_AREA_INNER]
+    if not cand:
+        return {}
+    tree = shapely.STRtree([o[4] for o in osm])
+    out: dict[int, tuple[int, bool]] = {}
+    for i in cand:
+        u, _, h, _, g = osm[i]
+        lv = int(levels[u])
+        inner = bool(h and h <= lv * PODIUM_STOREY) or any(
+            j != i and osm[j][1] is not None and osm[j][1] > lv + TOWER_MARGIN and osm[j][4].area
+            and osm[j][4].area < TOWER_MAX_SHARE * g.area
+            and _inter_area(osm[j][4], g) >= NESTED_SHARE * osm[j][4].area
+            for j in map(int, tree.query(g, predicate="intersects")))
+        if inner or _area_m2(g) >= PODIUM_AREA:
+            out[i] = (lv, inner)
+    return out
+
+
+def part_parents(con) -> set[str]:
+    """有 OSM 分棟（building:part）的建物：分棟各自有高度，不套裙樓規則。"""
+    if not con.execute("SELECT count(*) FROM information_schema.tables WHERE table_name = 'osm_parts'").fetchone()[0]:
+        return set()
+    return {u for (u,) in con.execute("SELECT DISTINCT parent_uid FROM osm_parts").fetchall()}
+
+
+def with_podium_floors(osm: list[tuple], podium: dict[int, tuple[int, bool]]) -> list[tuple]:
+    """框裡另外有塔樓外框的裙樓改用裙樓樓層去比重疊，塔樓才不會被當成同一棟拿掉。"""
+    return [(o[0], podium[i][0], *o[2:]) if i in podium and podium[i][1] else o for i, o in enumerate(osm)]
+
+
+def _area_m2(g) -> float:
+    import math
+
+    return g.area * 111_320 * math.cos(math.radians(g.centroid.y)) * 110_574
+
+
+def inner_tower(g):
+    """外框往內收到 PODIUM_TOWER_SHARE 面積的塔樓外框（保留 L、U 形）。"""
+    import math
+
+    import shapely
+
+    c = g.centroid
+    k = [111_320 * math.cos(math.radians(c.y)), 110_574]
+    m = shapely.transform(g, lambda a: (a - [c.x, c.y]) * k)
+    goal = min(PODIUM_TOWER_SHARE * m.area, PODIUM_TOWER_MAX)
+    lo, hi = 0.0, math.sqrt(m.area)
+    for _ in range(20):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if m.buffer(-mid, join_style="mitre").area > goal else (lo, mid)
+    return shapely.transform(m.buffer(-lo, join_style="mitre"), lambda a: a / k + [c.x, c.y])
+
+
 def resolve_overlaps(osm: list[tuple], city_rows: list[tuple], modeled: set[str], trusted: set[str],
                      tp_source: str, osm_only: set[str] = frozenset(),
                      confirmed: set[str] = frozenset()) -> tuple[list[tuple], set[int]]:
@@ -67,6 +138,10 @@ def resolve_overlaps(osm: list[tuple], city_rows: list[tuple], modeled: set[str]
         if tree is not None and g.area:
             hit = [known[int(j)] for j in tree.query(g, predicate="intersects")]
             inter = {k: _inter_area(g, osm[k][4]) for k in hit}
+            # 和有立體模型的建物部分重疊、樓層又一樣：同一張建照的附屬範圍（入口大廳、連通道），模型已經畫了主體
+            if f is not None and any(osm[k][0] in modeled and osm[k][1] == f and a / g.area >= MODEL_OVERLAP
+                                     for k, a in inter.items()):
+                continue
             if sum(inter.values()) / g.area >= CITY_COVERED_MAX:
                 top = max((osm[k][1] for k in inter if osm[k][1] is not None), default=None)
                 # OSM 把同一棟切成好幾塊、其中有塊只靠 OSM 標註而差一兩層：當成同一棟，不畫成一半高一半低。

@@ -78,20 +78,24 @@ FROM door_trade t JOIN (
     WHERE lon IS NOT NULL GROUP BY ALL) p USING (county, town, base);
 """
 
+# 型態和總樓層互相矛盾的紀錄（公寓是 5 樓含以下、透天厝很少超過 5 層）：申報時其中一欄填錯
+CONTRADICT_SQL = "((btype LIKE '公寓%' AND total_floors > 7) OR (btype LIKE '透天%' AND total_floors > 8))"
+
 SQL = f"""
--- 總樓層取眾數；平手時優先「有記載所在樓層」的紀錄（整棟出租的紀錄常把
+-- 總樓層取眾數；同門牌有其他紀錄時，不採型態和樓層矛盾的；平手時優先「有記載所在樓層」的紀錄（整棟出租的紀錄常把
 -- 總樓層記錯），再取最近一筆成交、再取較高（DuckDB 的 mode() 平手時每次結果不同）
 CREATE OR REPLACE TABLE door_trade AS
 WITH t AS (
     SELECT * FROM trades WHERE total_floors IS NOT NULL AND town IS NOT NULL AND base LIKE '%號'
 ),
 c AS (
-    SELECT county, town, base, total_floors, count(*) AS k, count(floor) AS kf, max(trade_date) AS d
+    SELECT county, town, base, total_floors, count(*) AS k, count(floor) AS kf, max(trade_date) AS d,
+           bool_and(coalesce({CONTRADICT_SQL}, false)) AS bad
     FROM t GROUP BY ALL
 ),
 r AS (
     SELECT *, sum(k) OVER w AS n, count(*) OVER w AS nfl,
-           row_number() OVER (PARTITION BY county, town, base ORDER BY k DESC, kf DESC, d DESC NULLS LAST, total_floors DESC) AS rn
+           row_number() OVER (PARTITION BY county, town, base ORDER BY bad, k DESC, kf DESC, d DESC NULLS LAST, total_floors DESC) AS rn
     FROM c WINDOW w AS (PARTITION BY county, town, base)
 ),
 b AS (SELECT county, town, base, {btype_mode_sql("btype")} AS btype FROM t GROUP BY ALL)

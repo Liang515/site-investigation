@@ -15,7 +15,7 @@ import duckdb
 if TYPE_CHECKING:
     import pandas as pd
 
-from sitefloor import areas, business, firecode, landmarks, names, stats
+from sitefloor import areas, business, firecode, landmarks, names, permit_split, stats
 from sitefloor.address import parse
 from sitefloor.derive import (
     BTYPE_UNIT_SKIP,
@@ -219,7 +219,7 @@ WITH k AS (
     SELECT idx, county, town, base AS b, 0 AS pri FROM q
     UNION ALL SELECT idx, county, town, base_main, 1 FROM q WHERE base_main <> base
 )
-SELECT k.idx, b.uid AS osm_uid, b.levels AS o_floors, b.name AS o_name, b.building AS o_btype
+SELECT k.idx, b.uid AS osm_uid, b.levels AS o_floors, b.permit_floors AS o_permit, b.name AS o_name, b.building AS o_btype
 FROM k JOIN door_osm o ON o.base = k.b AND {_KMATCH.format(t="o")}
 JOIN {{tbl}} b ON b.uid = o.osm_uid
 QUALIFY row_number() OVER (PARTITION BY k.idx ORDER BY k.pri, (b.levels IS NULL)) = 1
@@ -369,7 +369,7 @@ def _stale_permit(p_floors, p_year, floors, year) -> bool:
     return int(p_floors) != int(floors) and int(year) > int(p_year) + 5
 
 
-def _taller_permit(p_floors, floors) -> bool:
+def taller_permit(p_floors, floors) -> bool:
     """使照記的樓層是這棟的兩倍以上：同一張使照裡另一棟高樓的，逐層用途不套用到較矮的這棟（主要用途仍可參考）。"""
     return not _na(p_floors) and not _na(floors) and int(p_floors) >= 2 * int(floors)
 
@@ -433,6 +433,8 @@ def _resolve(r, covered: set[str]) -> dict:
     #   > OSM 樓層（72%）> 同棟不一致（62%）> 其他建物圖（臺中 53%）
     #   > 附近 100 公尺實價（以上都沒有的門牌，多為透天：一致 91%、七成以上 64%；2026-11-10）> 同路 ±40 號一致（82%）
     tp_ok = (not _na(b) and str(r.b_source).startswith(TP_PERMIT_SOURCE) and r.mrank == 0 and r.lvl in (1, 2))
+    own_permit = r.p_floors if not _na(r.p_floors) and r.p_exact else r.o_permit  # 門牌自己的，或同一棟其他門牌的使照
+    p_minor = permit_split.minor(*(None if _na(x) else int(x) for x in (r.p_floors, r.o_floors)))
     if not _na(r.c_floors):
         floors, src, conf = r.c_floors, "人工校正", "高"
         notes.append(f"人工校正（依據：{r.c_source or '未註明'}）")
@@ -442,6 +444,10 @@ def _resolve(r, covered: set[str]) -> dict:
         floors, src = r.p_floors, r.p_source
         conf = "高" if r.p_source in PERMIT_HIGH and r.p_exact else "中"
         notes.append(f"取較新的使用執照 {r.p_no}（實價登錄為改建前舊建物：{int(r.t_year)} 年、{int(r.t_floors)} 層）")
+    elif permit_split.outvoted(*(None if _na(x) else int(x) for x in (t, own_permit, r.o_floors))):
+        floors, src, conf = own_permit, "使用執照" if _na(r.p_source) else r.p_source, "中"
+        notes.append(f"使用執照與所在 OSM 建物都約 {int(own_permit)} 層，實價登錄記 {int(t)} 層，採使照"
+                     "（實價的總樓層有時記成同社區別棟或改建前的樓層）")
     elif not _na(t):
         floors, src = t, r.t_source
         if not _na(b) and int(b) != int(t):
@@ -461,17 +467,20 @@ def _resolve(r, covered: set[str]) -> dict:
         if _is_factory(r.b_btype, r.so_btype):
             conf = "中"
             notes.append("工廠／倉庫的同棟推估準確率約 8 成，信心降一級")
-    elif not _na(r.p_floors):
+    elif not _na(r.p_floors) and not p_minor:
         floors, src = r.p_floors, r.p_source
         conf = "高" if r.p_source in PERMIT_HIGH and r.p_exact else "中"
         notes.append(f"本門牌無實價，取使用執照 {r.p_no}" + ("" if r.p_exact else "（主號）"))
         if not _na(b) and int(b) != int(r.p_floors):
             notes.append(f"建物圖 {int(b)} 層、使照 {int(r.p_floors)} 層，採使照")
-    elif tp_ok:
+    elif tp_ok and not (p_minor and permit_split.minor(int(b), int(r.o_floors))):
         # 臺北建照套繪圖對實價完全相符 95.8%（2026-11-04，6,676 門牌）；但一張建照一個外框，
         # 同建照裡較低的附屬建物（例：富邦 A25 美術館）會拿到最高樓層，所以給「中」不給「高」
         floors, src, conf = b, r.b_source, "中"
         notes.append("本門牌無實價，取臺北市建照套繪圖（對實價驗證完全相符約 96%；同一建照的低矮附屬建物可能被高估）")
+    elif p_minor:
+        floors, src, conf = r.o_floors, "OpenStreetMap", "低"
+        notes.append(f"使用執照 {r.p_no} 只有 {int(r.p_floors)} 層，應是後來的小增建；取所在 OSM 建物標註的樓層")
     elif not _na(r.nb_floors):
         floors, src, conf = r.nb_floors, "推估：同巷鄰近門牌", "中"
         notes.append(f"本門牌無實價，取同側 ±{NB_WINDOW} 號內 {int(r.nb_n)} 個門牌的實價")
@@ -570,7 +579,7 @@ def lookup_many(
     hit = con.execute(_SQL).df()
     trade = con.execute(_TRADE_SQL).df()
     same = con.execute(_SAME_SQL).df()
-    osm = _optional(con, _OSM_META_SQL if use_osm_meta else _OSM_SQL, ["idx", "osm_uid", "o_floors", "o_name", "o_btype"])
+    osm = _optional(con, _OSM_META_SQL if use_osm_meta else _OSM_SQL, ["idx", "osm_uid", "o_floors", "o_permit", "o_name", "o_btype"])
     corr = _optional(con, _CORR_SQL, ["idx", "c_floors", "c_below", "c_year", "c_source"])
     same_osm = _optional(con, _SAME_OSM_SQL, ["idx", "so_floors", "so_n", "so_spread", "so_btype"])
     permit = _optional(con, _PERMIT_SQL, ["idx", "p_floors", "p_below", "p_structure", "p_year", "p_no", "p_source",
@@ -738,7 +747,7 @@ def _add_usage(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> pd.DataFrame
             rows = p.loc[u_idx]
             df.loc[u_idx, "usage"] = rows.p_usage.to_numpy()
             floors = df["floors_above"].reindex(u_idx) if "floors_above" in df else [None] * len(u_idx)
-            df.loc[u_idx, "usage_floors"] = [None if _taller_permit(pf, f) else uf for uf, pf, f
+            df.loc[u_idx, "usage_floors"] = [None if taller_permit(pf, f) else uf for uf, pf, f
                                              in zip(rows.p_usage_floors, rows.p_floors, floors)]
             df.loc[u_idx, "usage_source"] = "使用執照"
         z_idx = df.index[df.index.isin(p.index[p.p_zoning.notna()]) & ~(stale & df.zoning.notna())]
@@ -1063,7 +1072,7 @@ def building_risk(con: duckdb.DuckDBPyConnection, doors, floors: int | None = No
         stale = _stale_permit(_clean_val(p_floors), _clean_val(p_year), floors, year)
         if _clean_val(p_usage) is not None and not stale:
             recs[i]["usage"] = _clean_val(p_usage)
-            recs[i]["usage_floors"] = None if _taller_permit(_clean_val(p_floors), floors) else _clean_val(p_uf)
+            recs[i]["usage_floors"] = None if taller_permit(_clean_val(p_floors), floors) else _clean_val(p_uf)
             recs[i]["usage_source"] = "使用執照"
         if _clean_val(p_zoning) is not None and not (stale and recs[i].get("zoning") is not None):
             recs[i]["zoning"] = _clean_val(p_zoning)

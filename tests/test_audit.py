@@ -78,6 +78,11 @@ def test_resolve_overlaps_same_building_vs_tower():
                                   set(), set(), "臺北市建照")
     assert [c[0] for c in city] == ["tp:2"] and drop == set()
     # 建照只有 1 層、OSM 同位置 11 層：增建小建照，改畫 OSM
+    # 和有立體模型的建物只重疊一小塊、樓層一樣：同一張建照的附屬範圍，不畫；樓層不同的照畫
+    for f, n in ((30, 0), (9, 1)):
+        city, _ = resolve_overlaps([("osm:m", 30, None, None, _sq(0, 0, 40))], [("tp:9", f, "臺北市建照套繪圖", _sq(36e-5, 0, 40))],
+                                   {"osm:m"}, {"osm:m"}, "臺北市建照")
+        assert len(city) == n
     city, drop = resolve_overlaps([("osm:c", 11, None, None, _sq(0, 0, 30))], [("tp:3", 1, "臺北市建照套繪圖", _sq(0, 0, 30))],
                                   set(), set(), "臺北市建照")
     assert city == [] and drop == set()
@@ -167,3 +172,36 @@ def test_resolve_overlaps_confirmed_osm_overrides_tp():
                                   [("tp:3", 20, "臺北市建照套繪圖", _sq(0, 0, 30))],
                                   set(), set(), "臺北市建照", osm_only={"osm:n"}, confirmed={"osm:s"})
     assert [c[0] for c in city] == ["tp:3"] and drop == {0, 1}
+
+
+def test_podium_outline_drawn_low_with_tower():
+    from sitefloor.render import inner_tower, podiums, with_podium_floors
+    big, tower = _sq(0, 0, 60), _sq(0, 0, 30)
+    alone = [("osm:p", 32, None, None, big)]
+    assert podiums(alone, {"osm:p": 3}, set()) == {0: (3, False)}
+    assert podiums(alone, {"osm:p": 3}, {"osm:p"}) == {}  # 人工校正的照原樣
+    assert podiums(alone, {"osm:p": 25}, set()) == {}  # OSM 標的就是高樓
+    assert podiums([("osm:s", 32, None, None, _sq(0, 0, 30))], {"osm:s": 3}, set()) == {}  # 一般大小的外框：OSM 標錯
+    # OSM 標的高度也只有裙樓高：外框就是裙樓，不加塔樓
+    assert podiums([("osm:p", 32, 15, None, big)], {"osm:p": 3}, set()) == {0: (3, True)}
+    assert podiums([("osm:p", 32, 110, None, big)], {"osm:p": 3}, set()) == {0: (3, False)}
+    t = inner_tower(big)
+    assert big.contains(t) and 0.37 < t.area / big.area < 0.43
+    # 框裡有塔樓外框：裙樓用自己的樓層比，塔樓留著
+    both = [*alone, ("osm:t", 32, None, None, tower)]
+    pod = podiums(both, {"osm:p": 3, "osm:t": 32}, set())
+    assert pod == {0: (3, True)}
+    _, drop = resolve_overlaps(with_podium_floors(both, pod), [], set(), set(), "臺北市建照")
+    assert drop == set()
+    assert resolve_overlaps(both, [], set(), set(), "臺北市建照")[1] == {1}
+
+
+def test_part_parents():
+    import duckdb
+
+    from sitefloor.render import part_parents
+
+    con = duckdb.connect()
+    assert part_parents(con) == set()  # 沒有分棟表
+    con.execute("CREATE TABLE osm_parts AS SELECT 'osm:p1' AS uid, 'osm:a' AS parent_uid")
+    assert part_parents(con) == {"osm:a"}

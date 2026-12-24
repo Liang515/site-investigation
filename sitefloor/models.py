@@ -488,6 +488,45 @@ def apple_xinyi_a13(g) -> list[tuple[list, float, float]]:
     return segs
 
 
+def podium_blocks(g, podium: float, top: float, origin: tuple[float, float], deg: float,
+                  towers: list[tuple[float, float, float, float]]) -> list[tuple[list, float, float]]:
+    """裙樓＋位置已知的塔樓：外框到 podium 公尺，塔樓是一個以上的長方形（到 top 公尺）。
+    towers：相對 origin 經緯度的 (西, 南, 東, 北) 公尺，再繞 origin 逆時針轉 deg 度；超出外框的部分切掉。
+    位置是從國土測繪中心正射影像量的近似值（高樓屋頂在影像上會偏移，已依露出的牆面大致修正）。"""
+    import shapely
+
+    segs = [(_coords(g), 0, podium)]
+    for x0, y0, x1, y1 in towers:
+        ring = _local(*origin, deg, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+        block = shapely.Polygon(ring).intersection(g)
+        if not block.is_empty:
+            segs.append((_coords(block), podium, top))
+    return segs
+
+
+def taipei_city_hall_station(g) -> list[tuple[list, float, float]]:
+    """市府轉運站（統一時代百貨＋W 飯店）：總高 150 m（中文維基）；飯店塔樓在東側，西側是 7 層左右的百貨裙樓。"""
+    return podium_blocks(g, 35, 150, (121.5651, 25.04054), -2, [(28, -22, 78, 29)])
+
+
+def nangang_station(g) -> list[tuple[list, float, float]]:
+    """南港車站大樓：東西兩座塔樓，高 138.3 m（中文維基）；裙樓依 OSM 標註 7 層。"""
+    return podium_blocks(g, 30, 138.3, (121.60657, 25.05289), 10, [(-54, -24, 6, 11), (46, -19, 104, 16)])
+
+
+def taipei_marriott(g) -> list[tuple[list, float, float]]:
+    """台北萬豪酒店：高 145 m（OSM）；塔樓在西翼，東側是屋頂有庭園的宴會廳裙樓（高度約略）。"""
+    return podium_blocks(g, 45, 145, (121.55928, 25.08053), 0, [(-56, -28, -16, 41)])
+
+
+def grand_hyatt_taipei(g) -> list[tuple[list, float, float]]:
+    """君悅酒店：高 85 m（OSM）；ㄇ字形主樓，中間是屋頂泳池的低樓層（高度約略）。"""
+    import shapely
+
+    low = shapely.Polygon(_local(121.56263, 25.0353, -1, [(-23, -16), (21, -16), (21, 60), (-23, 60)]))
+    return [(_coords(g), 0, 15), (_coords(g.difference(low)), 15, 85)]
+
+
 # 模型已經畫進去的 OSM 分棟，地圖不另外畫
 REPLACED_PARTS = {"osm:1052759759", "osm:r19378990"}
 
@@ -495,6 +534,9 @@ REPLACED_PARTS = {"osm:1052759759", "osm:r19378990"}
 MODEL_FLOORS = {
     "osm:1339580862": 47,  # 台北天空塔（臺北市使用執照 地上 47 層、地下 5 層）
     "osm:1034076815": 30,  # 台北之星 Diamond Towers A、B 棟（臺北市使用執照 111使字第0039號）
+    "osm:420492856": 34,   # 台北萬豪酒店（臺北市使用執照 103使字第0335號）
+    "osm:312729918": 31,   # 市府轉運站（臺北市使用執照）
+    "osm:233331393": 30,   # 南港車站（臺北市使用執照 104使字第0105號）
     "osm:964271873": 31,   # 台北之星 Diamond Towers C 棟／台北星鑽（臺北市使用執照 111使字第0040號）
 }
 
@@ -516,6 +558,10 @@ MODELS = {
     "osm:964271873": diamond_towers_c,
     "osm:229737339": taipei_council,
     "osm:671744410": apple_xinyi_a13,
+    "osm:312729918": taipei_city_hall_station,
+    "osm:233331393": nangang_station,
+    "osm:420492856": taipei_marriott,
+    "osm:137077760": grand_hyatt_taipei,
     "osm:442195153": taipei_dome,
     "osm:244001544": taipei_arena,
     "osm:34170948": kaohsiung_85,

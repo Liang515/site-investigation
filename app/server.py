@@ -30,8 +30,8 @@ if TYPE_CHECKING:
 
 from sitefloor import feedback, firecode, stats, usage
 from sitefloor import lookup as lookup_mod
-from sitefloor.areas import PERMIT_COUNTIES, permit_total
 from sitefloor.address import parse
+from sitefloor.areas import PERMIT_COUNTIES, permit_total
 from sitefloor.db import connect
 from sitefloor.lookup import (
     COLUMNS,
@@ -42,10 +42,21 @@ from sitefloor.lookup import (
     lookup,
     lookup_many,
     osm_btype,
+    taller_permit,
     trade_records,
 )
 from sitefloor.models import MODEL_FLOORS, MODELS, REPLACED_PARTS
-from sitefloor.render import FLOOR_M, _inter_area, extrude_height, part_extent, resolve_overlaps
+from sitefloor.render import (
+    FLOOR_M,
+    _inter_area,
+    extrude_height,
+    inner_tower,
+    part_extent,
+    part_parents,
+    podiums,
+    resolve_overlaps,
+    with_podium_floors,
+)
 from sitefloor.suggest import Suggester, split_base
 
 STATIC = Path(__file__).parent / "static"
@@ -764,7 +775,7 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
     OSM 與建物圖重疊時畫哪個：見 sitefloor/render.py resolve_overlaps。
     高度：一律 樓層×3.2m（樓層：實價優先，其次 OSM building:levels／建物圖）；不知道樓層才用 OSM height。
     例外：OSM 分棟（building:part）各用自己的高度；有手工模型的地標（sitefloor/models.py）
-    與人工校正有填 height_m 的（一層很高的場館）用真實高度。"""
+    與人工校正有填 height_m 的（一層很高的場館）用真實高度；大外框只是裙樓的分裙樓與塔樓畫（render.podiums）。"""
     xy = _parse_bbox(bbox, MAX_BLDG_SPAN)
     if xy is None:
         return {"type": "FeatureCollection", "features": [], "too_large": True}
@@ -777,23 +788,25 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
     trusted: set[str] = set()
     osm_only: set[str] = set()
     confirmed: set[str] = set()
+    levels: dict[str, float] = {}
     has_osm = _has_table("osm_buildings")
     if has_osm:
         rows = _cur().execute(f"""
             SELECT uid, coalesce(curated_floors, trade_floors, permit_floors, levels), height, name, wkb, curated_height,
                    curated_floors IS NOT NULL, coalesce(curated_floors, trade_floors, permit_floors) IS NULL,
-                   trade_floors IS NOT NULL AND permit_floors IS NOT NULL AND trade_floors = permit_floors
+                   trade_floors IS NOT NULL AND permit_floors IS NOT NULL AND trade_floors = permit_floors, levels
             FROM osm_buildings
             WHERE maxlon >= ? AND minlon <= ? AND maxlat >= ? AND minlat <= ? AND wkb IS NOT NULL
             ORDER BY coalesce(curated_floors, trade_floors, permit_floors, levels) IS NULL  -- 超過上限時先保留知道樓層的
             LIMIT {MAX_BUILDINGS}
         """, box).fetchall()
-        osm = [(u, f, h, name, shapely.from_wkb(w)) for u, f, h, name, w, _, _, _, _ in rows]
+        osm = [(u, f, h, name, shapely.from_wkb(w)) for u, f, h, name, w, *_ in rows]
         real_h = {r[0]: r[5] for r in rows if r[5] is not None}  # 人工校正的實際高度
         # 人工校正或有手工模型的 OSM 建物一定畫，不被臺北建照外框蓋掉
         trusted = {r[0] for r in rows if r[6] or r[0] in MODELS}
         osm_only = {r[0] for r in rows if r[7]}  # 樓層只有 OSM 標註
         confirmed = {r[0] for r in rows if r[8]}  # 棟內實價與使用執照樓層一致
+        levels = {r[0]: r[9] for r in rows if r[9] is not None}
     # 同建照的附屬小外框：套繪圖記的是整張建照的最高樓層，不是它自己的，當成樓層未知（畫成矮的一層）
     annex = "coalesce(annex, false)" if _has_column("buildings", "annex") else "false"
     rows = _cur().execute(f"""
@@ -803,7 +816,8 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
     """, box).fetchall()
     truncated = len(rows) > MAX_BUILDINGS
     city_rows = [(u, f, src, shapely.from_wkb(w)) for u, f, src, w in rows[:MAX_BUILDINGS]]
-    city, drop_osm = resolve_overlaps(osm, city_rows, set(MODELS), trusted, TP_PERMIT_SOURCE, osm_only, confirmed)
+    podium = podiums(osm, levels, trusted | set(real_h) | part_parents(_cur()))  # 大外框只是裙樓、樓層卻是塔樓的
+    city, drop_osm = resolve_overlaps(with_podium_floors(osm, podium), city_rows, set(MODELS), trusted, TP_PERMIT_SOURCE, osm_only, confirmed)
     names = _hover_names(_cur(), box, [o[0] for i, o in enumerate(osm) if i not in drop_osm and not o[3]])
     fixed = _uid_names(_cur(), [o[0] for o in osm] + [r[0] for r in city_rows])  # 別名表直接指定的優先
     names.update(fixed)
@@ -854,6 +868,14 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
             g = shapely.difference(g, shapely.union_all([p[4] for p in parts[u]]))
             if g.is_empty or g.area == 0:
                 continue
+        elif i in podium:
+            lv, has_tower = podium[i]
+            low = extrude_height(lv, None)
+            feats.append(_feature_json(len(feats), shapely.to_geojson(g), uid=u, floors=f, h=low, name=name, src="osm"))
+            if not has_tower:
+                feats.append(_feature_json(len(feats), shapely.to_geojson(inner_tower(g)), uid=u, floors=f,
+                                           h=extrude_height(f, h), base=low, name=name, src="osm"))
+            continue
         feats.append(_feature_json(len(feats), shapely.to_geojson(g), uid=u, floors=f,
                                    h=real_h.get(u) or extrude_height(f, h), name=name, src="osm"))
     # 市府外框查不到名稱時，借重疊最多且有名稱的 OSM 建物（場館、校舍、機關常因 OSM 沒樓層而被市府外框蓋掉）
@@ -979,13 +1001,13 @@ def _tp_build_permit(cur, permit_no: str | None) -> dict | None:
     if not permit_no or not _has_table("tp_build_permits"):
         return None
     r = cur.execute(
-        """SELECT floors_below, structure, year, usage, usage_floors, zoning, town, base, permit_no
+        """SELECT floors_below, structure, year, usage, usage_floors, zoning, town, base, permit_no, floors_above
            FROM tp_build_permits WHERE build_permit_no = ? LIMIT 1""",
         [permit_no],
     ).fetchone()
     if not r:
         return None
-    cols = ("floors_below", "structure", "year", "usage", "usage_floors", "zoning", "town", "base", "permit_no")
+    cols = ("floors_below", "structure", "year", "usage", "usage_floors", "zoning", "town", "base", "permit_no", "floors_above")
     return {k: (None if isinstance(v, float) and math.isnan(v) else v) for k, v in zip(cols, r)}
 
 
@@ -1295,7 +1317,8 @@ def _building(uid: str, risk: bool = True) -> dict:
         if bp["year"] is not None and (out.get("year") is None or out.get("year_kind") == "建照年"):
             out["year"], out["year_kind"] = bp["year"], "竣工年（使照）"
         if bp["usage"]:
-            out["usage"], out["usage_floors"], out["usage_source"] = bp["usage"], bp["usage_floors"], "使用執照"
+            out["usage"], out["usage_source"] = bp["usage"], "使用執照"
+            out["usage_floors"] = None if taller_permit(bp["floors_above"], out.get("floors_above")) else bp["usage_floors"]
         if bp["zoning"]:
             out["zoning"] = bp["zoning"]
         out.update(permit_total(cur, out["county"], bp["permit_no"]))

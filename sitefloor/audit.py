@@ -10,6 +10,7 @@
 - floors_unknown（2）：第 1、2 級卻查不到樓層
 - year_suspect（2）：使照或建照年比棟內實價的建築完成年晚 YEAR_GAP 年以上（後來改建、增建的執照被當成興建年）
 - height_ratio（1）：OSM 高度 ÷ 樓層 不在 RATIO_MIN–RATIO_MAX 公尺（樓層或高度有一個錯）
+- permit_shared（2）：只靠使照的樓層，而那張使照蓋了好幾棟、分不出這個外框是哪一棟（可能把高棟的樓層套到矮棟）
 - permit_small（1）：棟內門牌的使照因建築面積太小沒有採用（確認排除是否正確）
 - stale_check（1）：人工校正超過查證期限（第 1 級 STALE_DAYS[1] 天、第 2 級 STALE_DAYS[2] 天）
 人工校正在期限內的建物，只檢查 overlap_drawn。
@@ -31,10 +32,18 @@ from pathlib import Path
 import pandas as pd
 import shapely
 
+from sitefloor import permit_split
 from sitefloor.db import connect
 from sitefloor.lookup import TP_PERMIT_SOURCE
-from sitefloor.models import MODELS
-from sitefloor.render import TOWER_MAX_SHARE, _inter_area, resolve_overlaps
+from sitefloor.models import MODELS, _meters
+from sitefloor.render import (
+    TOWER_MAX_SHARE,
+    _inter_area,
+    part_parents,
+    podiums,
+    resolve_overlaps,
+    with_podium_floors,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 REPORT_DIR = ROOT / "data" / "reports"
@@ -42,7 +51,7 @@ ROTATION_FILE = ROOT / "data" / "state" / "audit_rotation.json"
 POPULARITY_FILE = ROOT / "data" / "state" / "popularity.json"
 SEVERITY = {"overlap_drawn": 3, "floors_conflict": 2, "floors_unknown": 2, "year_suspect": 2,
             "height_ratio": 1, "permit_small": 1, "stale_check": 1, "osm_mislabel": 1,
-            "permit_other": 1}
+            "permit_other": 1, "permit_shared": 2}
 CONFLICT_GAP, CONFLICT_HIGH = 2, 5
 YEAR_GAP = 5
 RATIO_MIN, RATIO_MAX = 2.5, 7.0
@@ -133,12 +142,22 @@ def _sources(con) -> pd.DataFrame:
     return out
 
 
+def _outlines(con) -> dict[str, tuple]:
+    """有使照樓層的 OSM 外框 {uid: (名稱, OSM 樓層, 面積 m²)}。"""
+    rows = con.execute("SELECT uid, name, levels, wkb FROM osm_buildings WHERE permit_floors IS NOT NULL AND wkb IS NOT NULL").fetchall()
+    out = {}
+    for uid, name, levels, wkb in rows:
+        g = shapely.from_wkb(wkb)
+        out[uid] = (name, levels, _meters(g)[0].area)
+    return out
+
+
 def overlaps(con, targets: set[str]) -> dict[str, str]:
     """要檢查的建物附近，照地圖的規則決定畫哪些外框，再找互相大面積重疊的立體。回傳 {uid: 和誰重疊}。"""
     osm_rows = con.execute("""
         SELECT uid, coalesce(curated_floors, trade_floors, permit_floors, levels), height, name, wkb,
                curated_floors IS NOT NULL, coalesce(curated_floors, trade_floors, permit_floors) IS NULL,
-               trade_floors IS NOT NULL AND permit_floors IS NOT NULL AND trade_floors = permit_floors
+               trade_floors IS NOT NULL AND permit_floors IS NOT NULL AND trade_floors = permit_floors, levels
         FROM osm_buildings WHERE wkb IS NOT NULL""").fetchall()
     city_rows = con.execute("SELECT uid, floors_above, source, wkb FROM buildings WHERE wkb IS NOT NULL").fetchall()
     og = shapely.from_wkb([r[4] for r in osm_rows])
@@ -154,6 +173,8 @@ def overlaps(con, targets: set[str]) -> dict[str, str]:
     trusted = {osm_rows[i][0] for i in near_o if osm_rows[i][5] or osm_rows[i][0] in MODELS}
     osm_only = {osm_rows[i][0] for i in near_o if osm_rows[i][6]}
     confirmed = {osm_rows[i][0] for i in near_o if osm_rows[i][7]}
+    levels = {osm_rows[i][0]: osm_rows[i][8] for i in near_o if osm_rows[i][8] is not None}
+    osm = with_podium_floors(osm, podiums(osm, levels, trusted | part_parents(con)))
     city, drop = resolve_overlaps(osm, [(city_rows[i][0], city_rows[i][1], city_rows[i][2], cg[i]) for i in near_c],
                                   set(MODELS), trusted, TP_PERMIT_SOURCE, osm_only, confirmed)
     drawn = [(u, f, g) for k, (u, f, _, _, g) in enumerate(osm) if k not in drop and u not in MODELS] + \
@@ -179,7 +200,7 @@ def overlaps(con, targets: set[str]) -> dict[str, str]:
     return out
 
 
-def check(r: dict, today: dt.date, overlap_with: str | None) -> list[tuple[str, str]]:
+def check(r: dict, today: dt.date, overlap_with: str | None, shared: str | None = None) -> list[tuple[str, str]]:
     """一棟建物的問題清單 [(代碼, 說明)]。r：building_tiers 一列＋_sources 欄位。"""
     issues: list[tuple[str, str]] = []
     if overlap_with:
@@ -208,6 +229,8 @@ def check(r: dict, today: dt.date, overlap_with: str | None) -> list[tuple[str, 
             issues.append(("permit_other", text))
         else:
             issues.append(("floors_conflict", text))
+    if shared and "f_trade" in r and r["f_trade"] is None and r.get("f_permit") is not None and r["f_permit"] == r.get("floors"):
+        issues.append(("permit_shared", shared))
     if tier in (1, 2) and r.get("floors") is None and r.get("uid") not in MODELS:
         issues.append(("floors_unknown", "查不到樓層"))
     py, ty = r.get("permit_year") or r.get("city_year"), r.get("trade_year")
@@ -231,10 +254,11 @@ def run(scope: str = "auto", today: dt.date | None = None) -> pd.DataFrame:
     src = _sources(con)
     d = targets.merge(src, on="uid", how="left")
     ov = overlaps(con, set(d.uid))
+    shared = permit_split.ambiguous(con, _outlines(con))
     rows = []
     for r in d.to_dict("records"):
         r = {k: (None if not isinstance(v, (list, dict)) and pd.isna(v) else v) for k, v in r.items()}
-        issues = check(r, today, ov.get(r["uid"]))
+        issues = check(r, today, ov.get(r["uid"]), shared.get(r["uid"]))
         if issues:
             rows.append({"tier": r["tier"], "popularity": pop.get(r["uid"], 0),
                          "severity": max(SEVERITY[c] for c, _ in issues), "uid": r["uid"], "name": r.get("name"),
