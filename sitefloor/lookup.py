@@ -369,6 +369,11 @@ def _stale_permit(p_floors, p_year, floors, year) -> bool:
     return int(p_floors) != int(floors) and int(year) > int(p_year) + 5
 
 
+def _taller_permit(p_floors, floors) -> bool:
+    """使照記的樓層是這棟的兩倍以上：同一張使照裡另一棟高樓的，逐層用途不套用到較矮的這棟（主要用途仍可參考）。"""
+    return not _na(p_floors) and not _na(floors) and int(p_floors) >= 2 * int(floors)
+
+
 def _resolve_btype(r, floors, b_attr: bool, *, skip_trade: bool = False) -> tuple[str | None, str | None]:
     """建物型態優先序：本門牌實價（非「其他」）> 同棟實價 > 建物圖資 > OSM 明確標籤 > 本門牌「其他」。"""
     if not skip_trade and not _na(r.t_btype) and r.t_btype != "其他":
@@ -732,7 +737,9 @@ def _add_usage(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> pd.DataFrame
         if len(u_idx):
             rows = p.loc[u_idx]
             df.loc[u_idx, "usage"] = rows.p_usage.to_numpy()
-            df.loc[u_idx, "usage_floors"] = rows.p_usage_floors.to_numpy()
+            floors = df["floors_above"].reindex(u_idx) if "floors_above" in df else [None] * len(u_idx)
+            df.loc[u_idx, "usage_floors"] = [None if _taller_permit(pf, f) else uf for uf, pf, f
+                                             in zip(rows.p_usage_floors, rows.p_floors, floors)]
             df.loc[u_idx, "usage_source"] = "使用執照"
         z_idx = df.index[df.index.isin(p.index[p.p_zoning.notna()]) & ~(stale & df.zoning.notna())]
         if len(z_idx):
@@ -1056,7 +1063,7 @@ def building_risk(con: duckdb.DuckDBPyConnection, doors, floors: int | None = No
         stale = _stale_permit(_clean_val(p_floors), _clean_val(p_year), floors, year)
         if _clean_val(p_usage) is not None and not stale:
             recs[i]["usage"] = _clean_val(p_usage)
-            recs[i]["usage_floors"] = _clean_val(p_uf)
+            recs[i]["usage_floors"] = None if _taller_permit(_clean_val(p_floors), floors) else _clean_val(p_uf)
             recs[i]["usage_source"] = "使用執照"
         if _clean_val(p_zoning) is not None and not (stale and recs[i].get("zoning") is not None):
             recs[i]["zoning"] = _clean_val(p_zoning)

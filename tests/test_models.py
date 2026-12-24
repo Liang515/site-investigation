@@ -206,3 +206,20 @@ def test_diamond_towers_three_towers_and_podium():
     assert areas_c == sorted(areas_c, reverse=True)  # 裙樓 → 塔身 → 鑽石冠頂逐段內縮
     assert MODELS["osm:1034076815"] is diamond_towers_ab and MODEL_FLOORS["osm:1034076815"] == 30
     assert MODELS["osm:964271873"] is diamond_towers_c and MODEL_FLOORS["osm:964271873"] == 31
+
+
+def test_apple_xinyi_a13_is_low_pavilion_with_overhanging_roof():
+    import shapely
+
+    from sitefloor.models import apple_xinyi_a13
+    g = shapely.MultiPolygon([shapely.box(121.56775, 25.03596, 121.56816, 25.03618)])  # 約 41×24 m
+    segs = apple_xinyi_a13(g)
+    assert max(z1 for _, _, z1 in segs) == 6
+    polys = [(shapely.Polygon(ring[0], ring[1:]), z0) for ring, z0, _ in segs]
+    assert all(p.is_valid and p.area > 0 for p, _ in polys)
+    roof = polys[-1][0]
+    walls = [p for p, z0 in polys if z0 == 0]
+    assert len(walls) == 3  # 玻璃牆＋兩座石材核心
+    assert all(roof.contains(w) for w in walls)  # 屋頂四邊懸挑
+    assert shapely.union_all(walls).area < 0.6 * roof.area
+    assert MODELS["osm:671744410"] is apple_xinyi_a13

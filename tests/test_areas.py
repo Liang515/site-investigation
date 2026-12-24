@@ -217,6 +217,27 @@ def test_permit_before_rebuild_is_ignored(p_year, stale):
     assert tuple(b.get(k) for k in keys) == want
 
 
+def test_taller_sibling_permit_floor_usage_is_dropped():
+    """同一張使照的矮棟：高棟的逐層用途不套用，主要用途仍保留；查地址和點建物一致。"""
+    from sitefloor.lookup import building_risk
+
+    con = _con()
+    con.execute("INSERT INTO addresses (county, town, base, \"full\") VALUES ('臺中市', '西區', '甲路1號', '甲路1號')")
+    con.execute("""CREATE TABLE permits AS SELECT '臺中市' AS county, '西區' AS town, '甲路1號' AS base, 14::SMALLINT AS floors_above,
+                   5::SMALLINT AS floors_below, '鋼骨／鋼構' AS structure, 2019::SMALLINT AS year, 'X1' AS permit_no,
+                   '測試' AS source, '零售商場' AS usage, '1–14F 零售商場' AS usage_floors, '商業區' AS zoning,
+                   100.0 AS bldg_area, false AS small""")
+    _trade(con, 70, 100, floors=1)
+    con.execute("UPDATE trades SET built_year = 2019")
+    con.execute(derive.SQL)
+    r = lookup(con, "臺中市西區甲路1號")
+    assert (r["floors_above"], r["usage"], r["usage_floors"]) == (1, "零售商場", None)
+    doors = [("臺中市", "西區", "甲路1號", 120.6)]
+    b = building_risk(con, doors, 1, 2019)
+    assert (b["usage"], b["usage_floors"]) == ("零售商場", None)
+    assert building_risk(con, doors, 13, 2019)["usage_floors"] == "1–14F 零售商場"
+
+
 def test_merge_attrs_keeps_own_permit_floor_areas():
     from app.server import _merge_attrs
 
