@@ -257,6 +257,7 @@ WITH k AS (
 SELECT k.idx, p.floors_above AS p_floors, p.floors_below AS p_below, p.structure AS p_structure, p.year AS p_year,
        p.permit_no AS p_no, p.source AS p_source, (k.pri = 0) AS p_exact
 FROM k JOIN permits p ON p.base = k.b AND {_KMATCH.format(t="p")} AND NOT p.small
+WHERE k.pri = 0 OR p.source IS DISTINCT FROM '{permit_split.API_SOURCE}'
 QUALIFY row_number() OVER (PARTITION BY k.idx ORDER BY k.pri, p.year DESC) = 1
 """
 # 使照樓層對實價完全相符（2026-11-04）：臺北 95.8%、臺南公寓大廈 94.6% → 高；新北、新竹市 91.6% → 中
@@ -724,7 +725,7 @@ def _add_areas(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> pd.DataFrame
     return df
 
 
-_PERMIT_USE_SQL = """
+_PERMIT_USE_SQL = f"""
 WITH k AS (
     SELECT i, county, town, base AS b, 0 AS pri FROM rk
     UNION ALL SELECT i, county, town, base_main, 1 FROM rk WHERE base_main <> base
@@ -733,6 +734,7 @@ SELECT k.i, p.usage AS p_usage, p.usage_floors AS p_usage_floors, p.zoning AS p_
        p.floors_above AS p_floors, p.year AS p_year FROM k
 JOIN permits p ON p.county = k.county AND p.town = k.town AND p.base = k.b
 WHERE (p.usage IS NOT NULL OR p.zoning IS NOT NULL) AND NOT p.small
+  AND (k.pri = 0 OR p.source IS DISTINCT FROM '{permit_split.API_SOURCE}')
 QUALIFY row_number() OVER (PARTITION BY k.i ORDER BY k.pri, (p.usage IS NULL), p.year DESC) = 1"""
 
 

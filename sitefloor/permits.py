@@ -6,7 +6,8 @@
 - 新竹市使用執照清冊（163823，CSV，101 年起）：門牌地址
 - 臺南市公寓大廈管理委員會清冊（120168，CSV）：建築物地址、地上層數（附使照字號）
 - 臺南市政府使用執照資料（121026，CSV，100 年起）：只有地號、沒有門牌，只用來依使照字號補清冊的總樓地板面積
-- 全國建管系統開放介接（curated/landmark_permits.csv，見 permit_api.py）：八個縣市的地標門牌
+- 全國建管系統開放介接（見 permit_api.py）：curated/landmark_permits.csv 八個縣市的地標門牌、
+  curated/door_permits.csv 基隆市查不到樓層的一般門牌
 新竹縣使照開放資料只有地號、沒有門牌，對不到地址，不收。
 
 欄位：county, town, base, floors_above, floors_below, structure, year（竣工年；沒有就用使照發照年）, permit_no, source,
@@ -26,6 +27,7 @@ import pandas as pd
 
 from sitefloor.address import parse
 from sitefloor.db import connect
+from sitefloor.permit_split import API_SOURCE
 from sitefloor.trades import norm_structure
 
 RAW = Path("data/raw/permits")
@@ -394,12 +396,8 @@ def tainan_apartments() -> list[dict]:
     return out
 
 
-API_SOURCE = "全國建管系統使用執照"
-
-
-def landmark_api() -> list[dict]:
-    path = Path("curated/landmark_permits.csv")
-    if not path.exists():
+def national_api(path: str) -> list[dict]:
+    if not Path(path).exists():
         return []
     d = pd.read_csv(path, dtype=str)
     out = [_row(r.county, f"{r.county}{r.town}{r.base}", r.floors_above, r.floors_below, r.structure, _int(r.year), r.permit_no,
@@ -409,7 +407,8 @@ def landmark_api() -> list[dict]:
 
 
 SOURCES = {"臺北": taipei, "新北": new_taipei, "新竹市": hsinchu_city, "臺南公寓大廈": tainan_apartments,
-           "全國建管（地標）": landmark_api}
+           "全國建管（地標）": lambda: national_api("curated/landmark_permits.csv"),
+           "全國建管（一般門牌）": lambda: national_api("curated/door_permits.csv")}
 
 
 def fill_town(con, df: pd.DataFrame) -> pd.DataFrame:

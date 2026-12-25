@@ -386,7 +386,7 @@ def main():
     # 棟內門牌的使用執照樓層眾數（permits.py 要先跑；地圖上色和建物卡片用，和地址查詢的使照樓層一致）
     has_permits = con.execute(
         "SELECT count(*) FROM information_schema.tables WHERE table_name = 'permits'").fetchall()[0][0]
-    pf = con.execute("""
+    pf = con.execute(f"""
         SELECT uid, floors AS permit_floors, own AS permit_own FROM (
             SELECT uid, floors, count(*) AS k, own FROM (
                 -- 門牌本身沒有使照時用主號（201之19號 → 201號），和地址查詢的規則一樣
@@ -394,6 +394,7 @@ def main():
                 FROM door_osm o JOIN permits p ON p.county = o.county AND p.town = o.town
                      AND p.base IN (o.base, regexp_replace(o.base, '之\\d+號$', '號'))
                 WHERE p.floors_above BETWEEN 1 AND 110 AND NOT p.small
+                  AND (p.base = o.base OR p.source IS DISTINCT FROM '{permit_split.API_SOURCE}')
                 QUALIFY row_number() OVER (PARTITION BY o.county, o.town, o.base
                                            ORDER BY (p.base = o.base) DESC, p.year DESC) = 1)
             GROUP BY ALL)

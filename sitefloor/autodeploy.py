@@ -29,6 +29,7 @@ LOCK = ROOT / "data" / "state" / "pipeline.lock"
 SERVE_DIR = ROOT / "data" / "serve"
 # 改到這些檔案時要重建的步驟（其餘建庫程式的改動等每週更新重建）
 NAMES_FILES = {"sitefloor/names.py", "curated/building_names.csv"}
+PERMIT_TABLES = {"curated/landmark_permits.csv", "curated/door_permits.csv"}
 STATS_FILES = {"sitefloor/stats.py"}
 RISK_FILES = {"sitefloor/risk.py", "sitefloor/factory.py", "sitefloor/business.py"}  # 重跑約 1.5 分鐘；stats 用到 door_risk
 EXPORT_FILES = {"sitefloor/export.py"}
@@ -103,7 +104,7 @@ def rebuild_steps(files: list[str] | None) -> list[str]:
     for f in files:
         if f in NAMES_FILES:
             steps.add("names")
-        elif f == "curated/landmark_permits.csv":
+        elif f in PERMIT_TABLES:
             steps |= NEEDS["permits"]
         elif f.startswith("curated/"):  # 人工校正樓層、自訂建物外框：osm 步驟會一起重建名稱表
             steps |= NEEDS["curated"]

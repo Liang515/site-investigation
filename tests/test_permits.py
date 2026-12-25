@@ -82,3 +82,71 @@ def test_landmark_api_year_ignores_typos():
     assert permit_year({"竣工日期": "001年10月22日", "發照日期": "090年12月26日"}) == 2001  # 竣工日期打錯，改用發照日期
     assert permit_year({"竣工日期": "100年10月26日", "發照日期": "101年01月04日"}) == 2011
     assert permit_year({"竣工日期": "", "發照日期": None}) is None
+
+
+def test_door_table_roundtrip(tmp_path, monkeypatch):
+    import json
+
+    from sitefloor import permit_api
+    from sitefloor.permit_api import build
+    from sitefloor.permits import API_SOURCE, national_api
+    x = {"地上層數": "4層", "地下層數": "1層", "核發執照字號": "(80)基使字第1號", "建造類別": "新建", "竣工日期": "080年01月01日",
+         "發照日期": "", "構造別": "鋼筋混凝土造", "建築物用途": "住宅", "建築面積": "80㎡",
+         "門牌": [{"路街段巷弄": "中正路", "號": "16號"}]}
+    raw, out = tmp_path / "raw", tmp_path / "door.csv"
+    raw.mkdir()
+    lines = [{"key": ["中正區", "中正路16號"], "data": [x]}, {"key": ["中正區", "中正路18號"], "data": []},
+             {"key": ["中正區", "中正路20號"], "data": [x | {"地上層數": "1層", "門牌": [{"路街段巷弄": "中正路", "號": "20號"}]}]}]
+    (raw / "基隆市.jsonl").write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in lines))
+    door = ("基隆市", "中正區", "中正路16號")
+    # 地標的門牌也要通過地標的篩選（建築面積是外框好幾倍＝整個園區的使照）；一般建物不用
+    monkeypatch.setattr(permit_api, "outlines", lambda: {door: ("某園區", None, 20.0, True, "osm:1")})
+    assert build(raw, out, landmarks=False) == 0
+    monkeypatch.setattr(permit_api, "outlines", lambda: {door: ("某公寓", None, 20.0, False, "osm:1")})
+    assert build(raw, out, landmarks=False) == 1
+    # 有名稱的建物裡查到不同樓層：分不出哪張是這棟，都不採用
+    more = {"key": ["中正區", "中正路22號"], "data": [x | {"地上層數": "7層", "門牌": [{"路街段巷弄": "中正路", "號": "22號"}]}]}
+    (raw / "基隆市.jsonl").write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in [*lines, more]))
+    for name, n in (("某市場", 0), (None, 2)):
+        about = (name, None, 900.0, False, "osm:1")
+        monkeypatch.setattr(permit_api, "outlines", lambda a=about: {door: a, ("基隆市", "中正區", "中正路22號"): a})
+        assert build(raw, tmp_path / "two.csv", landmarks=False) == n
+    [r] = national_api(str(out))
+    assert (r["county"], r["town"], r["base"], r["floors_above"], r["year"], r["source"]) == (
+        "基隆市", "中正區", "中正路16號", 4, 1991, API_SOURCE)
+    assert national_api(str(tmp_path / "none.csv")) == []
+
+
+def test_doors_needs_a_known_county(monkeypatch):
+    import sys
+
+    import pytest
+
+    from sitefloor import permit_api
+    for args in (["--doors"], ["--doors", "--build-only"], ["--doors", "火星市"]):
+        monkeypatch.setattr(sys, "argv", ["permit_api", *args])
+        with pytest.raises(SystemExit, match="基隆市"):
+            permit_api.main()
+
+
+def test_api_permits_do_not_apply_to_sub_numbers():
+    """全國建管的使照只給門牌完全相同的用：借給之號（16之2號 → 16號）和實價相符只有六成。"""
+    import duckdb
+
+    from sitefloor.lookup import _PERMIT_SQL
+    from sitefloor.permits import API_SOURCE
+    con = duckdb.connect()
+    con.execute("CREATE TABLE q AS SELECT * FROM (VALUES (1, '某市', '某區', '甲路16之2號', '甲路16號'), "
+                "(2, '某市', '某區', '甲路16號', '甲路16號'), (3, '某市', '某區', '乙路8之1號', '乙路8號')) "
+                "t(idx, county, town, base, base_main)")
+    con.execute("CREATE TABLE permits AS SELECT *, 0 AS floors_below, '' AS structure, 1991 AS year, 'x' AS permit_no, false AS small "
+                f"FROM (VALUES ('某市', '某區', '甲路16號', 5, '{API_SOURCE}'), ('某市', '某區', '乙路8號', 4, '新北市建築執照存查')) "
+                "t(county, town, base, floors_above, source)")
+    got = {r[0]: r[1] for r in con.execute(_PERMIT_SQL).fetchall()}
+    assert got == {2: 5, 3: 4}
+
+
+def test_usable_rejects_tall_gas_station():
+    from sitefloor.permit_api import usable
+    assert not usable(5, 260.0, "某某加油站", None, 1450.0)
+    assert usable(2, 63.0, "某某加油站", None, 1080.0)

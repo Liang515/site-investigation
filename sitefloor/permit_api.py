@@ -5,7 +5,11 @@
 和實價登錄相符 117／121（2026-12-25）；有好幾種樓層的，取最新、面積最大或最高都只對 4–7 成，不採用。
 地標多是院區、園區，執照可能是別棟的，所以只用來補沒有樓層的建物，並排除看起來是別棟的（usable）。
 
+一般門牌（--doors 縣市）：只查沒有樓層的門牌，存 data/raw/permits/door_api/，整理成 curated/door_permits.csv。
+基隆抽樣 150 個有實價的門牌：查到的 61 個有 56 個相符（2026-12-25）。
+
 用法：uv run python -m sitefloor.permit_api [--build-only]
+      uv run python -m sitefloor.permit_api --doors 基隆市 [--build-only]
 """
 
 import csv
@@ -15,11 +19,15 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 RAW = Path("data/raw/permits/landmark_api")
 OUT = Path("curated/landmark_permits.csv")
+DOOR_RAW = Path("data/raw/permits/door_api")
+DOOR_OUT = Path("curated/door_permits.csv")
+MAX_ERRORS = 25  # 連續失敗這麼多次就停（對方停機或擋連線），之後可接續
 HOSTS = {
     "臺中市": "mcgbm.taichung.gov.tw", "桃園市": "building.tycg.gov.tw", "基隆市": "master.klcg.gov.tw",
     "宜蘭縣": "building.e-land.gov.tw", "南投縣": "build.nantou.gov.tw", "花蓮縣": "build.hl.gov.tw",
@@ -71,31 +79,34 @@ def pick(base: str, permits: list[dict]) -> dict | None:
 
 def usable(floors: int, bldg_area: float, name: str | None, levels, outline: float | None) -> bool:
     """使照是不是這棟的：1 層的多半是附屬建物；和 OSM 樓層差兩層以上分不出誰對；建築面積是外框範圍 3 倍以上是整個園區；
-    派出所、消防分隊、車站超過 10 層的，是同址的大樓。"""
+    派出所、消防分隊、車站超過 10 層的，是同址的大樓；加油站超過 3 層的也是。"""
     if floors <= 1 or (levels is not None and abs(levels - floors) >= 2):
         return False
     if outline and bldg_area >= 3 * outline:
+        return False
+    if floors > 3 and "加油站" in (name or ""):
         return False
     return not (floors > 10 and re.search(r"派出所|分隊|站$", name or ""))
 
 
 def outlines() -> dict[tuple[str, str, str], tuple]:
-    """門牌 → 所在 OSM 建物的（名稱, 樓層標註, 外框範圍 m²）。"""
+    """門牌 → 所在 OSM 建物的（名稱, 樓層標註, 外框範圍 m², 是不是有名稱的地標, 建物編號）。"""
     from sitefloor.db import connect
 
     con = connect()
     rows = con.execute("""
         SELECT o.county, o.town, o.base, b.name, b.levels,
-               (b.maxlon - b.minlon) * 111320 * cos(radians(b.minlat)) * (b.maxlat - b.minlat) * 110574
-        FROM door_osm o JOIN osm_buildings b ON b.uid = o.osm_uid""").fetchall()
+               (b.maxlon - b.minlon) * 111320 * cos(radians(b.minlat)) * (b.maxlat - b.minlat) * 110574,
+               coalesce(t.tier <= 2 AND t.name IS NOT NULL, false) OR contains(coalesce(b.name, ''), '加油站'), b.uid
+        FROM door_osm o JOIN osm_buildings b ON b.uid = o.osm_uid LEFT JOIN building_tiers t ON t.uid = b.uid""").fetchall()
     con.close()
     return {tuple(r[:3]): tuple(r[3:]) for r in rows}
 
 
-def fetch(county: str, doors: list[tuple[str, str]]) -> str:
-    path = RAW / f"{county}.jsonl"
+def fetch(county: str, doors: list[tuple[str, str]], raw: Path = RAW) -> str:
+    path = raw / f"{county}.jsonl"
     done = {tuple(json.loads(line)["key"]) for line in path.open()} if path.exists() else set()
-    n = err = 0
+    n = err = streak = 0
     with path.open("a") as f:
         for town, base in doors:
             if (town, base) in done:
@@ -104,15 +115,39 @@ def fetch(county: str, doors: list[tuple[str, str]]) -> str:
                 data = query(county, town, base)
             except (OSError, ValueError):
                 err += 1
-                if err > 25:
+                streak += 1
+                if streak > MAX_ERRORS:
                     break
                 time.sleep(3)
                 continue
             f.write(json.dumps({"key": [town, base], "data": data}, ensure_ascii=False) + "\n")
             f.flush()
             n += 1
+            streak = 0
             time.sleep(0.4)
-    return f"  {county}：新查 {n:,}、失敗 {err}"
+    left = len(set(doors) - done) - n
+    return f"  {county}：新查 {n:,}、失敗 {err:,}、還沒查 {left:,}"
+
+
+def missing_doors(county: str) -> list[tuple[str, str]]:
+    """查地址完全查不到樓層的門牌，連推估都沒有的（要有路名；只寫「6號」的查不到）。"""
+    from sitefloor.db import connect
+    from sitefloor.lookup import lookup_many
+
+    con = connect()
+    rows = con.execute("""
+        SELECT DISTINCT a.town, a.base FROM addresses a
+        WHERE a.county = ? AND a.town IS NOT NULL AND regexp_matches(a.base, '[^0-9]\\d+(之\\d+)?號$')
+          AND NOT contains(a.base, ';')  -- 「80;82號」對方系統查不了
+          AND NOT EXISTS (SELECT 1 FROM door_trade t WHERE t.county = a.county AND t.town = a.town AND t.base = a.base)
+        ORDER BY 1, 2""", [county]).fetchall()
+    out = []
+    for i in range(0, len(rows), 5000):
+        part = rows[i:i + 5000]
+        floors = lookup_many(con, [f"{county}{t}{b}" for t, b in part]).floors_above
+        out += [d for d, unknown in zip(part, floors.isna(), strict=True) if unknown]
+    con.close()
+    return out
 
 
 def targets() -> dict[str, list[tuple[str, str]]]:
@@ -127,26 +162,53 @@ def targets() -> dict[str, list[tuple[str, str]]]:
     return {c: sorted({(t, b) for k, t, b in rows if k == c}) for c in HOSTS}
 
 
-def build() -> int:
+def table_row(county: str, town: str, base: str, x: dict) -> tuple:
     from sitefloor.permits import usage_text, use_groups
 
-    out, where = [], outlines()
-    for path in sorted(RAW.glob("*.jsonl")):
-        for line in path.open():
-            r = json.loads(line)
-            x = pick(r["key"][1], r["data"])
-            if x and usable(int(_num(x["地上層數"])), _num(x["建築面積"]), *where.get((path.stem, *r["key"]), (None, None, None))):
-                out.append((path.stem, *r["key"], int(_num(x["地上層數"])), int(_num(x["地下層數"])), x["構造別"] or "",
-                            permit_year(x) or "", x["核發執照字號"],
-                            usage_text(use_groups(x["建築物用途"])) or "", _num(x["建築面積"]) or ""))
-    with OUT.open("w", newline="") as f:
+    return (county, town, base, int(_num(x["地上層數"])), int(_num(x["地下層數"])), x["構造別"] or "", permit_year(x) or "",
+            x["核發執照字號"], usage_text(use_groups(x["建築物用途"])) or "", _num(x["建築面積"]) or "")
+
+
+def write_table(out: Path, rows: list[tuple]) -> int:
+    with out.open("w", newline="") as f:
         w = csv.writer(f, lineterminator="\n")
         w.writerow(FIELDS)
-        w.writerows(sorted(out, key=lambda r: tuple(map(str, r))))
-    return len(out)
+        w.writerows(sorted(rows, key=lambda r: tuple(map(str, r))))
+    return len(rows)
+
+
+def build(raw: Path = RAW, out: Path = OUT, *, landmarks: bool = True) -> int:
+    """原始回應 → 精簡表。地標另外排除看起來是別棟的（usable）；landmarks=False（一般門牌）時，
+    只有剛好位在地標裡的門牌要排除，其他的抽樣驗證過，不用；1 層的可能是附屬建物，可核對的實價太少，也不採用。"""
+    rows, where = [], outlines()
+    named: dict[str, set[int]] = defaultdict(set)  # 有名稱的建物 → 棟內門牌查到的樓層
+    for path in sorted(raw.glob("*.jsonl")):
+        for line in path.open():
+            r = json.loads(line)
+            x, key = pick(r["key"][1], r["data"]), (path.stem, *r["key"])
+            *about, landmark, uid = where.get(key, (None, None, None, False, None))
+            floors = int(_num(x["地上層數"])) if x else 0
+            if floors > 1 and (not (landmarks or landmark) or usable(floors, _num(x["建築面積"]), *about)):
+                rows.append((uid if about[0] else None, table_row(*key, x)))
+                if about[0]:
+                    named[uid].add(floors)
+    if not landmarks:  # 有名稱的建物裡查到不同樓層：分不出哪張是這棟
+        rows = [r for r in rows if len(named.get(r[0], ())) <= 1]
+    return write_table(out, [r for _, r in rows])
 
 
 def main() -> None:
+    if "--doors" in sys.argv:
+        county = next(iter(sys.argv[sys.argv.index("--doors") + 1:]), "")
+        if county not in HOSTS:
+            sys.exit(f"--doors 後面要寫縣市，可用：{'、'.join(HOSTS)}")
+        if "--build-only" not in sys.argv:
+            DOOR_RAW.mkdir(parents=True, exist_ok=True)
+            doors = missing_doors(county)
+            print(f"  {county}：沒有樓層的門牌 {len(doors):,}", flush=True)
+            print(fetch(county, doors, DOOR_RAW), flush=True)
+        print(f"  {DOOR_OUT}：{build(DOOR_RAW, DOOR_OUT, landmarks=False):,} 個門牌")
+        return
     if "--build-only" not in sys.argv:
         RAW.mkdir(parents=True, exist_ok=True)
         doors = targets()
