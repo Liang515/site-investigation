@@ -806,6 +806,8 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
 
     x0, y0, x1, y1 = xy
     box = [x0, x1, y0, y1]
+    # 超過上限時先保留大棟的，順序固定：同一棟不會因為縮放、重新載入就換成別的外框
+    big_first = "(maxlon - minlon) * (maxlat - minlat) DESC, uid"
     osm: list[tuple] = []  # (uid, floors, height, name, geom)
     real_h: dict[str, float] = {}
     trusted: set[str] = set()
@@ -816,7 +818,7 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
     annex = "coalesce(annex, false)" if _has_column("buildings", "annex") else "false"
     city_sql = f"SELECT uid, CASE WHEN {annex} THEN NULL ELSE floors_above END, source, wkb FROM buildings WHERE {{where}}"
     in_box = "maxlon >= ? AND minlon <= ? AND maxlat >= ? AND minlat <= ? AND wkb IS NOT NULL"
-    rows = _cur().execute(city_sql.format(where=in_box) + f" LIMIT {MAX_BUILDINGS + 1}", box).fetchall()
+    rows = _cur().execute(city_sql.format(where=in_box) + f" ORDER BY {big_first} LIMIT {MAX_BUILDINGS + 1}", box).fetchall()
     truncated = len(rows) > MAX_BUILDINGS
     city_rows = [(u, f, src, shapely.from_wkb(w)) for u, f, src, w in rows[:MAX_BUILDINGS]]
     osm_geoms: list = []
@@ -829,7 +831,8 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
                    trade_floors IS NOT NULL AND permit_floors IS NOT NULL AND trade_floors = permit_floors, levels
             FROM osm_buildings WHERE {where}"""
         rows = _cur().execute(osm_sql.format(where=in_box) + f"""
-            ORDER BY coalesce(curated_floors, trade_floors, permit_floors, levels) IS NULL  -- 超過上限時先保留知道樓層的
+            ORDER BY coalesce(curated_floors, trade_floors, permit_floors, levels) IS NULL,  -- 先保留知道樓層的
+                     {big_first}
             LIMIT {MAX_BUILDINGS}""", box).fetchall()
         n_osm = len(rows)
         osm_geoms = [shapely.from_wkb(r[4]) for r in rows]

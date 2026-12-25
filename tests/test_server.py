@@ -802,7 +802,7 @@ def test_api_buildings_same_result_at_view_edge(monkeypatch):
             else:
                 fl = "4, NULL, NULL, NULL" if uid == "osm:low" else "NULL, NULL, NULL, 54"
                 con.execute(f"INSERT INTO osm_buildings VALUES (?, 'x', {fl}, NULL, NULL, ?, ?, ?, ?, ?)", row)
-        assert uids("121.505,25.000,121.516,25.005") == ["osm:low", "osm:far"]
+        assert uids("121.505,25.000,121.516,25.005") == ["osm:far", "osm:low"]  # 大棟在前
         assert uids("121.505,25.000,121.510,25.005") == ["osm:low"]
     finally:
         server._has_table.cache_clear()
