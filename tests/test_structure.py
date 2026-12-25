@@ -68,3 +68,11 @@ def test_park_count_and_area():
     assert (r.park_n, r.park_area, r.bldg_n) == (1, 10, 1)
     r = to_trades(df, **cols, wan=True).iloc[0]  # 週報面積是坪
     assert abs(r.park_area - 10 * M2_PER_PING) < 0.01
+
+
+def test_deal_date_rejects_future():
+    """交易日期的年份打錯成未來：當成不明，不排在成交紀錄最前面。"""
+    from sitefloor.trades import deal_date
+
+    assert deal_date("1150912").isoformat() == "2026-09-12"
+    assert deal_date("1900303") is None and deal_date("") is None

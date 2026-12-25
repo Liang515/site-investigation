@@ -39,6 +39,12 @@ def roc_date(s) -> dt.date | None:
         return None
 
 
+def deal_date(s) -> dt.date | None:
+    """交易日期；原始資料偶爾把年份打錯成未來（例：民國 190 年），當成不明，否則會排在成交紀錄最前面。"""
+    d = roc_date(s)
+    return d if d and d <= dt.date.today() else None
+
+
 def floor_of(text) -> int | None:
     """移轉層次「五層」「二十層」「地下一層」「一層，二層」→ 第一個樓層。"""
     m = re.search(r"(地下)?([一二三四五六七八九十百\d]+)層", str(text or ""))
@@ -163,7 +169,7 @@ def to_trades(df: pd.DataFrame, *, county: str, address: str, town: str | None,
             "floor": a.floor if a.floor is not None else floor_of(r.get(floor)),
             "total_floors": tf,
             "structure": norm_structure(r.get(structure)), "btype": r.get(btype) or None,
-            "built_year": b.year if b else None, "trade_date": roc_date(r.get(date)),
+            "built_year": b.year if b else None, "trade_date": deal_date(r.get(date)),
             "kind": r.get(kind) if kind else None, "source": source, "raw_address": raw,
             "usage": (r.get(usage) or None) if usage else None, "zoning": (r.get(zoning) or None) if zoning else None,
             "unit_price": _scaled(r.get(price), k_unit) if price else None,
