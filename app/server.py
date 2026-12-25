@@ -28,7 +28,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 if TYPE_CHECKING:
     import pandas as pd
 
-from sitefloor import feedback, firecode, stats, usage
+from sitefloor import feedback, firecode, landmarks, stats, usage
 from sitefloor import lookup as lookup_mod
 from sitefloor.address import parse
 from sitefloor.areas import PERMIT_COUNTIES, permit_total
@@ -615,6 +615,8 @@ def api_lookup(q: str, via: str | None = None, bg: BackgroundTasks = None):
         if bldg and bldg.get("addresses") and tw:
             bases += [a.removeprefix(tw) for a in bldg["addresses"] if a.startswith(tw)]
         r["name"] = _project_name(cur, r.get("county"), tw or None, list(dict.fromkeys(bases))) or (bldg.get("name") if bldg else None)
+    if not r.get("name"):  # 門牌沒連到有名稱的外框：門牌就是地標表那一個時用地標名稱
+        r["name"] = landmarks.name_of(r.get("normalized"))
     return r
 
 

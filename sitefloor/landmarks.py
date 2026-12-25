@@ -89,3 +89,11 @@ def resolve(text: str) -> tuple[str, str] | None:
     """地標名稱 → (門牌地址, 原名稱)；不是地標回 None。"""
     addr = _INDEX.get(key(text))
     return (addr, str(text).strip()) if addr else None
+
+
+_NAME = {addr: names[0] for addr, names in LANDMARKS}
+
+
+def name_of(addr: str | None) -> str | None:
+    """門牌地址 → 地標名稱（表內第一個）；門牌要完全相同，不是地標回 None。"""
+    return _NAME.get(addr or "")
