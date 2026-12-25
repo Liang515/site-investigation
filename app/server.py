@@ -817,6 +817,7 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
     rows = _cur().execute(city_sql.format(where=in_box) + f" LIMIT {MAX_BUILDINGS + 1}", box).fetchall()
     truncated = len(rows) > MAX_BUILDINGS
     city_rows = [(u, f, src, shapely.from_wkb(w)) for u, f, src, w in rows[:MAX_BUILDINGS]]
+    osm_geoms: list = []
     n_osm = 0  # osm 前 n_osm 棟在畫面範圍內；後面的只用來判斷重疊
     has_osm = _has_table("osm_buildings")
     if has_osm:
@@ -829,7 +830,13 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
             ORDER BY coalesce(curated_floors, trade_floors, permit_floors, levels) IS NULL  -- 超過上限時先保留知道樓層的
             LIMIT {MAX_BUILDINGS}""", box).fetchall()
         n_osm = len(rows)
-        rows += _edge_rows(osm_sql, [g for *_, g in city_rows] + [shapely.from_wkb(r[4]) for r in rows], box, 4)
+        osm_geoms = [shapely.from_wkb(r[4]) for r in rows]
+    # 先補範圍外的市府外框，再補和它們重疊的 OSM 建物：範圍外的外框要不要畫，也得看它裡面有哪些塔樓
+    seen = {r[0] for r in city_rows}
+    edge = _edge_rows(city_sql, [g for *_, g in city_rows] + osm_geoms, box, 3)
+    city_rows += [(u, f, src, shapely.from_wkb(w)) for u, f, src, w in edge]
+    if has_osm:
+        rows += _edge_rows(osm_sql, [g for *_, g in city_rows] + osm_geoms, box, 4)
         osm = [(u, f, h, name, shapely.from_wkb(w)) for u, f, h, name, w, *_ in rows]
         real_h = {r[0]: r[5] for r in rows if r[5] is not None}  # 人工校正的實際高度
         # 人工校正或有手工模型的 OSM 建物一定畫，不被臺北建照外框蓋掉
@@ -837,9 +844,6 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
         osm_only = {r[0] for r in rows if r[7]}  # 樓層只有 OSM 標註
         confirmed = {r[0] for r in rows if r[8]}  # 棟內實價與使用執照樓層一致
         levels = {r[0]: r[9] for r in rows if r[9] is not None}
-    seen = {r[0] for r in city_rows}
-    edge = _edge_rows(city_sql, [g for *_, g in city_rows] + [o[4] for o in osm[:n_osm]], box, 3)
-    city_rows += [(u, f, src, shapely.from_wkb(w)) for u, f, src, w in edge]
     podium = podiums(osm, levels, trusted | set(real_h) | part_parents(_cur()))  # 大外框只是裙樓、樓層卻是塔樓的
     city, drop_osm = resolve_overlaps(with_podium_floors(osm, podium), city_rows, set(MODELS), trusted, TP_PERMIT_SOURCE, osm_only, confirmed)
     city = [c for c in city if c[0] in seen]  # 範圍外的到這裡只剩判斷用途，不畫

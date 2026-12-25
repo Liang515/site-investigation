@@ -790,6 +790,20 @@ def test_api_buildings_same_result_at_view_edge(monkeypatch):
             return [f["properties"]["uid"] for f in json.loads(api_buildings(bbox).body)["features"]]
         assert uids("121.505,25.000,121.515,25.005") == ["osm:tower"]
         assert uids("121.505,25.000,121.510,25.005") == []  # 範圍的東緣切在園區上
+        # 連環重疊：範圍內的矮房和範圍外的園區外框重疊，園區又因為更外面的塔樓而不畫 → 矮房照畫
+        con.execute("DELETE FROM buildings")
+        con.execute("DELETE FROM osm_buildings")
+        chain = {"tp:2": (121.5101, 25.001, 121.5150, 25.003), "osm:low": (121.5099, 25.0012, 121.5110, 25.0018),
+                 "osm:far": (121.5120, 25.0012, 121.5145, 25.0028)}
+        for uid, b in chain.items():
+            row = [uid, b[0], b[2], b[1], b[3], shapely.to_wkb(shapely.box(*b))]
+            if uid == "tp:2":
+                con.execute("INSERT INTO buildings VALUES (?, 54, '臺北市建照套繪圖', ?, ?, ?, ?, ?, false)", row)
+            else:
+                fl = "4, NULL, NULL, NULL" if uid == "osm:low" else "NULL, NULL, NULL, 54"
+                con.execute(f"INSERT INTO osm_buildings VALUES (?, 'x', {fl}, NULL, NULL, ?, ?, ?, ?, ?)", row)
+        assert uids("121.505,25.000,121.516,25.005") == ["osm:low", "osm:far"]
+        assert uids("121.505,25.000,121.510,25.005") == ["osm:low"]
     finally:
         server._has_table.cache_clear()
         server._has_column.cache_clear()
