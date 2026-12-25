@@ -19,6 +19,7 @@ from sitefloor import areas, business, firecode, landmarks, names, permit_split,
 from sitefloor.address import parse
 from sitefloor.derive import (
     BTYPE_UNIT_SKIP,
+    CONTRADICT_SQL,
     DOOR_RE,
     NEAR_GRID,
     btype_mode_sql,
@@ -80,12 +81,13 @@ WITH m AS (
       ON q.base_main <> q.base AND t.base = q.base_main AND {_TMATCH}
 ),
 best AS (SELECT * FROM m QUALIFY tlvl = min(tlvl) OVER (PARTITION BY idx)),
--- 總樓層眾數：平手取有記載所在樓層的、再取最近一筆成交、再取較高（與 derive.door_trade 相同，結果固定）
+-- 總樓層眾數：有其他紀錄時不採型態和樓層矛盾的；平手取有記載所在樓層的、再取最近一筆成交、再取較高（與 derive.door_trade 相同，結果固定）
 fl AS (
     SELECT idx, total_floors AS fl_floors FROM (
-        SELECT idx, total_floors, count(*) AS k, count(floor) AS kf, max(trade_date) AS d FROM best
+        SELECT idx, total_floors, count(*) AS k, count(floor) AS kf, max(trade_date) AS d,
+               bool_and(coalesce({CONTRADICT_SQL}, false)) AS bad FROM best
         WHERE total_floors IS NOT NULL GROUP BY ALL)
-    QUALIFY row_number() OVER (PARTITION BY idx ORDER BY k DESC, kf DESC, d DESC NULLS LAST, total_floors DESC) = 1
+    QUALIFY row_number() OVER (PARTITION BY idx ORDER BY bad, k DESC, kf DESC, d DESC NULLS LAST, total_floors DESC) = 1
 )
 SELECT idx, min(tlvl) AS tlvl, count(*) AS t_n,
        count(DISTINCT county || '/' || coalesce(town, '')) FILTER (WHERE town IS NOT NULL) AS t_ntown,

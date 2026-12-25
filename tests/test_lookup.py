@@ -342,6 +342,29 @@ def test_trade_attrs_prefer_matching_floors_then_latest():
         assert (b["structure"], b["btype"], b["year"]) == want
 
 
+def test_trade_floors_skip_contradictory_records():
+    """查地址和 derive.door_trade（地圖用）同一規則：同門牌有其他紀錄時，不採型態和總樓層矛盾的（公寓 10 層）。"""
+    import duckdb
+
+    from sitefloor.derive import SQL
+    from sitefloor.lookup import _TRADE_SQL
+
+    con = duckdb.connect()
+    con.execute("""CREATE TABLE trades (county VARCHAR, town VARCHAR, base VARCHAR, floor INT, total_floors INT,
+                   structure VARCHAR, btype VARCHAR, built_year INT, trade_date DATE, source VARCHAR)""")
+    con.execute("""INSERT INTO trades VALUES
+        ('某市', '某區', '甲路1號', 1, 10, 'RC', '公寓(5樓含以下無電梯)', 1990, '2024-01-01', '實價登錄'),
+        ('某市', '某區', '甲路1號', 1, 10, 'RC', '公寓(5樓含以下無電梯)', 1990, '2024-02-01', '實價登錄'),
+        ('某市', '某區', '甲路1號', NULL, 4, 'RC', '公寓(5樓含以下無電梯)', 1990, '2020-01-01', '實價登錄'),
+        ('某市', '某區', '甲路2號', 1, 10, 'RC', '透天厝', 1990, '2024-01-01', '實價登錄')""")
+    con.execute("""CREATE TABLE q AS SELECT * FROM (VALUES
+        (0, '某市', '某區', '甲路1號', '甲路1號'), (1, '某市', '某區', '甲路2號', '甲路2號')) v(idx, county, town, base, base_main)""")
+    got = con.execute(f"SELECT idx, t_floors FROM ({_TRADE_SQL}) ORDER BY idx").fetchall()
+    assert got == [(0, 4), (1, 10)]  # 只有矛盾紀錄時照用
+    con.execute(SQL.split("CREATE OR REPLACE TABLE trade_doors")[0])
+    assert con.execute("SELECT floors FROM door_trade ORDER BY base").fetchall() == [(f,) for _, f in got]
+
+
 def test_building_attrs_ignores_old_house_when_new_trades_lack_year():
     """舊屋成交有年份、新大樓成交只有樓層（筆數相同）：不能把兩批湊在一起，當成新大樓是舊屋那年蓋的。"""
     import duckdb
