@@ -760,3 +760,36 @@ def test_reports_cached_and_stale_on_error(monkeypatch):
 def test_issue_number():
     assert server._issue_number(b'{"number": 7}') == 7
     assert server._issue_number(None) is None and server._issue_number(b"oops") is None
+
+
+def test_api_buildings_same_result_at_view_edge(monkeypatch):
+    """畫面範圍只碰到園區外框的邊、沒包含裡面的塔樓：不能把整個園區畫成塔樓的高度。"""
+    import json
+
+    import shapely
+
+    site, tower = (121.5099, 25.001, 121.5115, 25.002), (121.5101, 25.0011, 121.5113, 25.0019)
+    con = duckdb.connect()
+    con.execute("""CREATE TABLE buildings (uid VARCHAR, floors_above INT, source VARCHAR,
+                   minlon DOUBLE, maxlon DOUBLE, minlat DOUBLE, maxlat DOUBLE, wkb BLOB, annex BOOLEAN)""")
+    con.execute("INSERT INTO buildings VALUES ('tp:1', 54, '臺北市建照套繪圖', ?, ?, ?, ?, ?, false)",
+                [site[0], site[2], site[1], site[3], shapely.to_wkb(shapely.box(*site))])
+    con.execute("""CREATE TABLE osm_buildings (uid VARCHAR, name VARCHAR, levels INT, trade_floors INT, permit_floors INT,
+                   curated_floors INT, curated_height DOUBLE, height DOUBLE,
+                   minlon DOUBLE, maxlon DOUBLE, minlat DOUBLE, maxlat DOUBLE, wkb BLOB)""")
+    con.execute("INSERT INTO osm_buildings VALUES ('osm:tower', '塔樓', 54, NULL, NULL, 54, 266, NULL, ?, ?, ?, ?, ?)",
+                [tower[0], tower[2], tower[1], tower[3], shapely.to_wkb(shapely.box(*tower))])
+    con.execute("CREATE TABLE addresses (county VARCHAR, town VARCHAR, base VARCHAR, lon DOUBLE, lat DOUBLE, bldg_uid VARCHAR)")
+    con.execute("CREATE TABLE door_osm (county VARCHAR, town VARCHAR, base VARCHAR, osm_uid VARCHAR)")
+    con.execute("CREATE TABLE door_trade (county VARCHAR, town VARCHAR, base VARCHAR, floors INT)")
+    monkeypatch.setattr(server, "_cur", con.cursor)
+    server._has_table.cache_clear()
+    server._has_column.cache_clear()
+    try:
+        def uids(bbox):
+            return [f["properties"]["uid"] for f in json.loads(api_buildings(bbox).body)["features"]]
+        assert uids("121.505,25.000,121.515,25.005") == ["osm:tower"]
+        assert uids("121.505,25.000,121.510,25.005") == []  # 範圍的東緣切在園區上
+    finally:
+        server._has_table.cache_clear()
+        server._has_column.cache_clear()

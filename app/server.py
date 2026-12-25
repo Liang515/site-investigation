@@ -770,6 +770,26 @@ def _hover_names(cur, box: list[float], osm_uids: list[str]) -> dict[str, str]:
     return out
 
 
+def _edge_rows(sql: str, geoms: list, box: list[float], wkb: int) -> list[tuple]:
+    """畫面範圍外、但和「跨出邊界的外框」重疊的建物。重疊時畫哪個要兩邊都看到才判斷得對：
+    範圍只碰到園區外框的邊、沒包含裡面的塔樓時，整個園區會被畫成塔樓的高度。只用來判斷，不畫出來。
+    sql：SELECT … WHERE {where}；wkb：外框在第幾欄。"""
+    import shapely
+
+    x0, x1, y0, y1 = box
+    out = [g for g in geoms if g is not None and not g.is_empty
+           and (g.bounds[0] < x0 or g.bounds[1] < y0 or g.bounds[2] > x1 or g.bounds[3] > y1)]
+    if not out:
+        return []
+    a0, b0, a1, b1 = shapely.total_bounds(out)
+    rows = _cur().execute(sql.format(where="""maxlon >= ? AND minlon <= ? AND maxlat >= ? AND minlat <= ? AND wkb IS NOT NULL
+        AND NOT (maxlon >= ? AND minlon <= ? AND maxlat >= ? AND minlat <= ?)"""), [a0, a1, b0, b1, *box]).fetchall()
+    if not rows:
+        return []
+    hit = shapely.STRtree(out).query(shapely.from_wkb([r[wkb] for r in rows]), predicate="intersects")[0]
+    return [rows[i] for i in sorted({int(i) for i in hit})]
+
+
 @app.get("/api/buildings")
 def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxlat")):
     """地圖立體建物，OSM 建物（每棟分開）、市府建物圖、實價門牌方柱三種。
@@ -790,17 +810,26 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
     osm_only: set[str] = set()
     confirmed: set[str] = set()
     levels: dict[str, float] = {}
+    # 同建照的附屬小外框：套繪圖記的是整張建照的最高樓層，不是它自己的，當成樓層未知（畫成矮的一層）
+    annex = "coalesce(annex, false)" if _has_column("buildings", "annex") else "false"
+    city_sql = f"SELECT uid, CASE WHEN {annex} THEN NULL ELSE floors_above END, source, wkb FROM buildings WHERE {{where}}"
+    in_box = "maxlon >= ? AND minlon <= ? AND maxlat >= ? AND minlat <= ? AND wkb IS NOT NULL"
+    rows = _cur().execute(city_sql.format(where=in_box) + f" LIMIT {MAX_BUILDINGS + 1}", box).fetchall()
+    truncated = len(rows) > MAX_BUILDINGS
+    city_rows = [(u, f, src, shapely.from_wkb(w)) for u, f, src, w in rows[:MAX_BUILDINGS]]
+    n_osm = 0  # osm 前 n_osm 棟在畫面範圍內；後面的只用來判斷重疊
     has_osm = _has_table("osm_buildings")
     if has_osm:
-        rows = _cur().execute(f"""
+        osm_sql = """
             SELECT uid, coalesce(curated_floors, trade_floors, permit_floors, levels), height, name, wkb, curated_height,
                    curated_floors IS NOT NULL, coalesce(curated_floors, trade_floors, permit_floors) IS NULL,
                    trade_floors IS NOT NULL AND permit_floors IS NOT NULL AND trade_floors = permit_floors, levels
-            FROM osm_buildings
-            WHERE maxlon >= ? AND minlon <= ? AND maxlat >= ? AND minlat <= ? AND wkb IS NOT NULL
+            FROM osm_buildings WHERE {where}"""
+        rows = _cur().execute(osm_sql.format(where=in_box) + f"""
             ORDER BY coalesce(curated_floors, trade_floors, permit_floors, levels) IS NULL  -- 超過上限時先保留知道樓層的
-            LIMIT {MAX_BUILDINGS}
-        """, box).fetchall()
+            LIMIT {MAX_BUILDINGS}""", box).fetchall()
+        n_osm = len(rows)
+        rows += _edge_rows(osm_sql, [g for *_, g in city_rows] + [shapely.from_wkb(r[4]) for r in rows], box, 4)
         osm = [(u, f, h, name, shapely.from_wkb(w)) for u, f, h, name, w, *_ in rows]
         real_h = {r[0]: r[5] for r in rows if r[5] is not None}  # 人工校正的實際高度
         # 人工校正或有手工模型的 OSM 建物一定畫，不被臺北建照外框蓋掉
@@ -808,17 +837,13 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
         osm_only = {r[0] for r in rows if r[7]}  # 樓層只有 OSM 標註
         confirmed = {r[0] for r in rows if r[8]}  # 棟內實價與使用執照樓層一致
         levels = {r[0]: r[9] for r in rows if r[9] is not None}
-    # 同建照的附屬小外框：套繪圖記的是整張建照的最高樓層，不是它自己的，當成樓層未知（畫成矮的一層）
-    annex = "coalesce(annex, false)" if _has_column("buildings", "annex") else "false"
-    rows = _cur().execute(f"""
-        SELECT uid, CASE WHEN {annex} THEN NULL ELSE floors_above END, source, wkb FROM buildings
-        WHERE maxlon >= ? AND minlon <= ? AND maxlat >= ? AND minlat <= ? AND wkb IS NOT NULL
-        LIMIT {MAX_BUILDINGS + 1}
-    """, box).fetchall()
-    truncated = len(rows) > MAX_BUILDINGS
-    city_rows = [(u, f, src, shapely.from_wkb(w)) for u, f, src, w in rows[:MAX_BUILDINGS]]
+    seen = {r[0] for r in city_rows}
+    edge = _edge_rows(city_sql, [g for *_, g in city_rows] + [o[4] for o in osm[:n_osm]], box, 3)
+    city_rows += [(u, f, src, shapely.from_wkb(w)) for u, f, src, w in edge]
     podium = podiums(osm, levels, trusted | set(real_h) | part_parents(_cur()))  # 大外框只是裙樓、樓層卻是塔樓的
     city, drop_osm = resolve_overlaps(with_podium_floors(osm, podium), city_rows, set(MODELS), trusted, TP_PERMIT_SOURCE, osm_only, confirmed)
+    city = [c for c in city if c[0] in seen]  # 範圍外的到這裡只剩判斷用途，不畫
+    drop_osm = set(drop_osm) | set(range(n_osm, len(osm)))
     names = _hover_names(_cur(), box, [o[0] for i, o in enumerate(osm) if i not in drop_osm and not o[3]])
     fixed = _uid_names(_cur(), [o[0] for o in osm] + [r[0] for r in city_rows])  # 別名表直接指定的優先
     names.update(fixed)
