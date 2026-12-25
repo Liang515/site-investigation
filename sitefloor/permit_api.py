@@ -6,7 +6,7 @@
 地標多是院區、園區，執照可能是別棟的，所以只用來補沒有樓層的建物，並排除看起來是別棟的（usable）。
 
 一般門牌（--doors 縣市）：只查沒有樓層的門牌，存 data/raw/permits/door_api/，整理成 curated/door_permits.csv。
-基隆抽樣 150 個有實價的門牌：查到的 61 個有 56 個相符（2026-12-25）。
+抽樣有實價的門牌：基隆查到的 61 個有 56 個相符，宜蘭、南投 83 個有 75 個相符（2026-12-25）。
 
 用法：uv run python -m sitefloor.permit_api [--build-only]
       uv run python -m sitefloor.permit_api --doors 基隆市 [--build-only]

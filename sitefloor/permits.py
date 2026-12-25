@@ -7,7 +7,7 @@
 - 臺南市公寓大廈管理委員會清冊（120168，CSV）：建築物地址、地上層數（附使照字號）
 - 臺南市政府使用執照資料（121026，CSV，100 年起）：只有地號、沒有門牌，只用來依使照字號補清冊的總樓地板面積
 - 全國建管系統開放介接（見 permit_api.py）：curated/landmark_permits.csv 八個縣市的地標門牌、
-  curated/door_permits.csv 基隆市查不到樓層的一般門牌
+  curated/door_permits.csv 基隆、宜蘭、南投查不到樓層的一般門牌
 新竹縣使照開放資料只有地號、沒有門牌，對不到地址，不收。
 
 欄位：county, town, base, floors_above, floors_below, structure, year（竣工年；沒有就用使照發照年）, permit_no, source,
