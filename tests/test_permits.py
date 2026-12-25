@@ -140,7 +140,7 @@ def test_api_permits_do_not_apply_to_sub_numbers():
                 "(2, '某市', '某區', '甲路16號', '甲路16號'), (3, '某市', '某區', '乙路8之1號', '乙路8號')) "
                 "t(idx, county, town, base, base_main)")
     con.execute("CREATE TABLE permits AS SELECT *, 0 AS floors_below, '' AS structure, 1991 AS year, 'x' AS permit_no, false AS small, "
-                f"CASE WHEN source = '{API_SOURCE}' THEN []::VARCHAR[] END AS lend "
+                f"CASE WHEN source = '{API_SOURCE}' THEN []::VARCHAR[] END AS lend, NULL::VARCHAR[] AS no_lend "
                 f"FROM (VALUES ('某市', '某區', '甲路16號', 5, '{API_SOURCE}'), ('某市', '某區', '乙路8號', 4, '新北市建築執照存查')) "
                 "t(county, town, base, floors_above, source)")
     got = {r[0]: r[1] for r in con.execute(_PERMIT_SQL).fetchall()}

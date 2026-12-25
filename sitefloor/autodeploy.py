@@ -29,7 +29,7 @@ LOCK = ROOT / "data" / "state" / "pipeline.lock"
 SERVE_DIR = ROOT / "data" / "serve"
 # 改到這些檔案時要重建的步驟（其餘建庫程式的改動等每週更新重建）
 NAMES_FILES = {"sitefloor/names.py", "curated/building_names.csv"}
-# 使照的程式：查詢要用到它們產生的欄位（permits.lend），不能等每週更新
+# 使照的程式：查詢要用到它們產生的欄位（permits.lend、no_lend），不能等每週更新
 PERMIT_FILES = {"curated/landmark_permits.csv", "curated/door_permits.csv", "sitefloor/permits.py", "sitefloor/permit_split.py"}
 STATS_FILES = {"sitefloor/stats.py"}
 RISK_FILES = {"sitefloor/risk.py", "sitefloor/factory.py", "sitefloor/business.py"}  # 重跑約 1.5 分鐘；stats 用到 door_risk

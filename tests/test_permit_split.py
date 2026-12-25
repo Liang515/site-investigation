@@ -70,7 +70,7 @@ def test_lookup_takes_permit_when_osm_agrees():
     con.execute(derive.SQL)
     con.execute("""CREATE TABLE permits AS SELECT '臺中市' AS county, '西區' AS town, '甲路1號' AS base, 15::SMALLINT AS floors_above,
                    3::SMALLINT AS floors_below, 'RC' AS structure, 2010::SMALLINT AS year, 'X1' AS permit_no, '使照' AS source,
-                   NULL::VARCHAR AS usage, NULL::VARCHAR AS usage_floors, NULL::VARCHAR AS zoning, 100.0 AS bldg_area, false AS small, NULL::VARCHAR[] AS lend""")
+                   NULL::VARCHAR AS usage, NULL::VARCHAR AS usage_floors, NULL::VARCHAR AS zoning, 100.0 AS bldg_area, false AS small, NULL::VARCHAR[] AS lend, NULL::VARCHAR[] AS no_lend""")
     con.execute("CREATE TABLE door_osm AS SELECT '臺中市' AS county, '西區' AS town, '甲路1號' AS base, 'osm:1' AS osm_uid")
     con.execute("CREATE TABLE osm_buildings AS SELECT 'osm:1' AS uid, NULL::VARCHAR AS name, 'yes' AS building, 15 AS levels, 15 AS permit_floors")
     r = lookup(con, "臺中市西區甲路1號")
@@ -131,8 +131,8 @@ def test_borrowed_permit():
     assert not permit_split.borrowed(3, 4, own=False) and not permit_split.borrowed(3, None, own=False)
 
 
-def test_taipei_sub_number_borrows_only_within_the_same_outline():
-    """臺北的之號：和主號同一個外框才借使照；其他縣市不限；全國建管的使照一律不借。查地址、建物卡片、用途同一規則。"""
+def test_sub_number_borrows_main_permit_only_when_near():
+    """臺北的之號：和主號同一個外框才借使照；新北：太遠又不同外框的不借；全國建管的使照一律不借。查地址、建物卡片、用途同一規則。"""
     from sitefloor import derive
     from sitefloor.db import SCHEMA
     from sitefloor.lookup import building_attrs, building_risk, lookup
@@ -148,17 +148,22 @@ def test_taipei_sub_number_borrows_only_within_the_same_outline():
             ('臺北市', '甲路1之4號', 121.5003, 25.0, 'tp:1', 'nearest'),  -- 只是靠近，不在外框內
             ('臺北市', '甲路1之5號', 121.51, 25.0, NULL, 'none'),
             ('新北市', '甲路1號', 121.4, 25.0, NULL, 'none'), ('新北市', '甲路1之5號', 121.41, 25.0, NULL, 'none'),
+            ('新北市', '甲路1之1號', 121.4003, 25.0, NULL, 'none'),       -- 約 30 公尺
+            ('新北市', '甲路1之2號', 121.401, 25.0, NULL, 'none'),        -- 約 100 公尺，但同一個 OSM 外框
             ('基隆市', '甲路1號', 121.7, 25.1, NULL, 'none'), ('基隆市', '甲路1之1號', 121.7, 25.1, NULL, 'none')
         ) t(county, base, lon, lat, uid, match)""")
     con.execute(derive.SQL)
     con.execute("CREATE TABLE door_osm AS SELECT '臺北市' AS county, '信義區' AS town, unnest(['甲路1號', '甲路1之2號']) AS base, 'osm:1' AS osm_uid")
+    con.execute("INSERT INTO door_osm SELECT '新北市', '板橋區', unnest(['甲路1號', '甲路1之2號']), 'osm:2'")
     con.execute("""CREATE TABLE permits AS SELECT county, CASE county WHEN '臺北市' THEN '信義區' WHEN '新北市' THEN '板橋區' ELSE '中正區' END AS town, '甲路1號' AS base, 5::SMALLINT AS floors_above, 1::SMALLINT AS floors_below,
         'RC' AS structure, 2020::SMALLINT AS year, 'X1' AS permit_no, source, '醫院' AS usage, NULL::VARCHAR AS usage_floors, NULL::VARCHAR AS zoning,
-        100.0 AS bldg_area, false AS small, NULL::VARCHAR[] AS lend
+        100.0 AS bldg_area, false AS small, NULL::VARCHAR[] AS lend, NULL::VARCHAR[] AS no_lend
         FROM (VALUES ('臺北市', '臺北市使用執照'), ('新北市', '新北市建築執照存查'), ('基隆市', ?)) t(county, source)""", [permit_split.API_SOURCE])
-    assert permit_split.mark_lend(con) == 3 and permit_split.mark_lend(con) == 3  # 重跑結果不變
+    assert permit_split.mark_lend(con) == (3, 1) and permit_split.mark_lend(con) == (3, 1)  # 重跑結果不變
     want = {"臺北市信義區甲路1號": 5, "臺北市信義區甲路1之1號": 5, "臺北市信義區甲路1之2號": 5, "臺北市信義區甲路1之3號": 5,
-            "臺北市信義區甲路1之4號": None, "臺北市信義區甲路1之5號": None, "新北市板橋區甲路1之5號": 5,
+            "臺北市信義區甲路1之4號": None, "臺北市信義區甲路1之5號": None, "新北市板橋區甲路1之5號": None,
+            "新北市板橋區甲路1之1號": 5, "新北市板橋區甲路1之2號": 5, "新北市板橋區甲路1之9號": 5,  # 1之9號沒有座標：量不出距離，照借
+           
             "基隆市中正區甲路1號": 5, "基隆市中正區甲路1之1號": None}
     for addr, floors in want.items():
         r = lookup(con, addr)

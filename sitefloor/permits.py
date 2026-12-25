@@ -444,7 +444,7 @@ def main():
     df = df.sort_values(["local", "year", "floors_above", "permit_no"], na_position="first").drop(columns="local").drop_duplicates(["county", "town", "base"], keep="last")
     df = df.astype({"floors_above": "Int16", "floors_below": "Int16", "year": "Int16"})
     df["small"] = False
-    con.execute("CREATE OR REPLACE TABLE permits AS SELECT *, NULL::VARCHAR[] AS lend FROM df")  # small、lend 由 osm.py 填
+    con.execute("CREATE OR REPLACE TABLE permits AS SELECT *, NULL::VARCHAR[] AS lend, NULL::VARCHAR[] AS no_lend FROM df")  # small、lend、no_lend 由 osm.py 填
     bp = taipei_build_permits()
     con.execute("CREATE OR REPLACE TABLE tp_build_permits AS SELECT * FROM bp")
     print(f"  臺北建照對使照 {len(bp):,} 張（有地下樓層 {bp.floors_below.notna().sum():,}、有用途 {bp.usage.notna().sum():,}、有使用分區 {bp.zoning.notna().sum():,}）")

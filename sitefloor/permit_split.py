@@ -20,36 +20,48 @@ BIG = 3.0  # 使照建築面積是外框的幾倍以上：外框只是其中一�
 API_SOURCE = "全國建管系統使用執照"
 
 # 臺北的使照逐一列出門牌，沒列到的之號多半是別棟：和主號在同一個外框的才借（和實價相符 31／40，不同外框只有 7／97，2026-12-25）。
-# 其他縣市的使照常只寫主號，不限制
+# 其他縣市的使照常只寫主號，不能這樣限制
 SAME_OUTLINE_COUNTY = "臺北市"
+# 新北：離主號太遠、又不在同一個外框的不借（真的會用到借來樓層的門牌，和實價相符 11／55，其餘 48／72；門檻 30–80 公尺結果差不多，2026-12-25）。
+# 新竹市可比的只有 2 個、臺南遠的仍有 8／13 相符，不限制
+FAR_COUNTY, FAR_M = "新北市", 40
 
 
 def may_borrow(p: str, door: str) -> str:
-    """SQL 條件：門牌 door 能不能用使照 p。permits.lend 是可以借用的之號門牌，NULL＝不限；門牌自己的使照一律可用。"""
-    return f"({p}.base = {door} OR {p}.lend IS NULL OR list_contains({p}.lend, {door}))"
+    """SQL 條件：門牌 door 能不能用使照 p；門牌自己的使照一律可用。
+    permits.lend：只借給這些之號，NULL＝不限；permits.no_lend：不借給這些之號（沒有座標、量不出距離的照借）。"""
+    return (f"({p}.base = {door} OR ({p}.lend IS NULL OR list_contains({p}.lend, {door})) "
+            f"AND NOT coalesce(list_contains({p}.no_lend, {door}), false))")
 
 
-def mark_lend(con) -> int:
-    """填 permits.lend（要先有 door_osm）；回傳臺北可借用的之號門牌數。
+def mark_lend(con) -> tuple[int, int]:
+    """填 permits.lend、no_lend（要先有 door_osm）；回傳（臺北可借用的、新北太遠不借的）之號門牌數。
     同一個外框：門牌點落在同一個建物圖或 OSM 外框內，或座標相同。"""
-    con.execute("UPDATE permits SET lend = CASE WHEN source = ? OR county = ? THEN []::VARCHAR[] END",
+    con.execute("UPDATE permits SET lend = CASE WHEN source = ? OR county = ? THEN []::VARCHAR[] END, no_lend = NULL",
                 [API_SOURCE, SAME_OUTLINE_COUNTY])
     con.execute("""
         WITH a AS (
             SELECT d.county, d.town, d.base, min(d.bldg_uid) FILTER (WHERE d.match = 'within') AS bldg,
                    avg(d.lon) AS lon, avg(d.lat) AS lat, min(o.osm_uid) AS osm
             FROM addresses d LEFT JOIN door_osm o USING (county, town, base)
-            WHERE d.county = ? GROUP BY ALL),
-        ok AS (
-            SELECT m.county, m.town, m.base, list(s.base ORDER BY s.base) AS lend
+            WHERE d.county IN ($tp, $far) GROUP BY ALL),
+        pair AS (
+            SELECT m.county, m.town, m.base, s.base AS sub,
+                   coalesce(s.bldg = m.bldg, false) OR coalesce(s.osm = m.osm, false)
+                   OR coalesce(abs(s.lon - m.lon) < 1e-5 AND abs(s.lat - m.lat) < 1e-5, false) AS same,
+                   111320 * sqrt(power(s.lat - m.lat, 2) + power((s.lon - m.lon) * cos(radians(m.lat)), 2)) AS d
             FROM a s JOIN a m ON m.county = s.county AND m.town = s.town AND m.base = regexp_replace(s.base, '之\\d+號$', '號')
-            WHERE m.base <> s.base AND (s.bldg = m.bldg OR s.osm = m.osm
-                                        OR (abs(s.lon - m.lon) < 1e-5 AND abs(s.lat - m.lat) < 1e-5))
-            GROUP BY ALL)
-        UPDATE permits p SET lend = ok.lend FROM ok
-        WHERE p.county = ok.county AND p.town = ok.town AND p.base = ok.base AND p.source IS DISTINCT FROM ?""",
-                [SAME_OUTLINE_COUNTY, API_SOURCE])
-    return con.execute("SELECT coalesce(sum(len(lend)), 0) FROM permits").fetchall()[0][0]
+            WHERE m.base <> s.base),
+        ok AS (
+            SELECT county, town, base, list(sub ORDER BY sub) FILTER (WHERE same) AS yes,
+                   list(sub ORDER BY sub) FILTER (WHERE NOT same AND d > $m) AS far
+            FROM pair GROUP BY ALL)
+        UPDATE permits p SET lend = CASE WHEN p.county = $tp THEN coalesce(ok.yes, []) END,
+                             no_lend = CASE WHEN p.county = $far THEN ok.far END
+        FROM ok
+        WHERE p.county = ok.county AND p.town = ok.town AND p.base = ok.base AND p.source IS DISTINCT FROM $api""",
+                {"tp": SAME_OUTLINE_COUNTY, "far": FAR_COUNTY, "m": FAR_M, "api": API_SOURCE})
+    return con.execute("SELECT coalesce(sum(len(lend)), 0), coalesce(sum(len(no_lend)), 0) FROM permits").fetchall()[0]
 
 
 def outvoted(trade, permit, levels) -> bool:

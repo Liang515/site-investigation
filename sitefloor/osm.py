@@ -382,7 +382,8 @@ def main():
     b.loc[b.building.isin(NO_TRADE_FLOORS), "trade_floors"] = None
     mark_small_permits(con, b)
     if con.execute("SELECT count(*) FROM information_schema.tables WHERE table_name = 'permits'").fetchall()[0][0]:
-        print(f"  臺北和主號同一外框、可借用使照的之號門牌：{permit_split.mark_lend(con):,}")
+        n_same, n_far = permit_split.mark_lend(con)
+        print(f"  之號借主號使照：臺北同一外框可借 {n_same:,}、新北太遠不借 {n_far:,} 個門牌")
     n_split = permit_split.apply(con, outline_info(b))
     print(f"  一張使照好幾棟：{n_split:,} 門牌改用所在那棟的樓層")
     # 棟內門牌的使用執照樓層眾數（permits.py 要先跑；地圖上色和建物卡片用，和地址查詢的使照樓層一致）
