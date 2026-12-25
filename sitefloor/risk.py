@@ -306,9 +306,9 @@ def zones(layers: dict) -> pd.DataFrame:
 
 
 def _match(pts: gpd.GeoDataFrame, layer: gpd.GeoDataFrame) -> pd.Series:
-    """每個門牌落在哪個範圍；同時落在多個時取最嚴重的（rank 最大）。"""
+    """每個門牌落在哪個範圍；同時落在多個時取最嚴重的（rank 最大），一樣嚴重時取名稱在前的（每次重建結果才會一樣）。"""
     j = gpd.sjoin(pts[["geometry"]], layer[["value", "rank", "geometry"]], predicate="within")
-    j = j.sort_values("rank", ascending=False)
+    j = j.sort_values(["rank", "value"], ascending=[False, True])
     return j[~j.index.duplicated()].value
 
 

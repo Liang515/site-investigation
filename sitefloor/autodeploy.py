@@ -37,6 +37,7 @@ ROAD_PTS_FILES = {"sitefloor/road_pts.py"}  # 約 40 秒；只用到 OSM 道路�
 # 成交資料（約 3 分鐘）與面積表；樓層等衍生表只用到既有欄位，等每週更新重建
 TRADES_FILES = {"sitefloor/trades.py"}
 AREAS_FILES = {"sitefloor/areas.py"}
+DOOR_COORDS_FILES = {"sitefloor/door_coords.py"}  # 門牌位置：附近推估、對應建物、災害潛勢都要重算
 QUIET_S = 30 * 60  # 最新 commit 至少這麼久沒有新的 commit 才部署
 
 
@@ -116,6 +117,8 @@ def rebuild_steps(files: list[str] | None) -> list[str]:
             steps |= {"trades", "areas"}
         elif f in AREAS_FILES:
             steps.add("areas")
+        elif f in DOOR_COORDS_FILES:
+            steps |= {"door_coords", "derive", "stats"} | NEEDS["curated"]
         elif f in ROAD_PTS_FILES:
             steps.add("road_pts")
         elif f in EXPORT_FILES:

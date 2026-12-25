@@ -71,7 +71,7 @@ def test_addr_auto_rebuild(monkeypatch, tmp_path):
     assert steps == {"addr"} and update.addr_counties(new) == ["新北市"]
     assert any("新北市門牌" in n for n in notes) and any("臺北市門牌" in m for m in manual)
     run = [s for s in update.PIPELINE if any(s in update.NEEDS[k] for k in steps)]
-    assert run[:2] == ["addr", "trades"] and run[-2:] == ["export", "smoke"]
+    assert run[:3] == ["addr", "door_coords", "trades"] and run[-2:] == ["export", "smoke"]
 
     fetched = []
     monkeypatch.setattr(update, "fetch_addr", fetched.append)
