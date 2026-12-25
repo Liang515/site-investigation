@@ -305,9 +305,9 @@ def test_building_attrs_ignores_stale_trades_on_rebuilt():
     con.execute("""INSERT INTO trades (county, town, base, total_floors, structure, btype, built_year, kind, source)
                    VALUES ('臺北市', '某區', '某路100號', 6, 'RC 鋼筋混凝土', '華廈(10層含以下有電梯)', 1973, '買賣', '實價登錄')""")
     con.execute("""CREATE TABLE permits (county VARCHAR, town VARCHAR, base VARCHAR, floors_above SMALLINT,
-                   floors_below SMALLINT, structure VARCHAR, year SMALLINT, permit_no VARCHAR, small BOOLEAN)""")
+                   floors_below SMALLINT, structure VARCHAR, year SMALLINT, permit_no VARCHAR, small BOOLEAN, lend VARCHAR[])""")
     con.execute("""INSERT INTO permits VALUES
-                   ('臺北市', '某區', '某路100號', 31, 7, 'SRC 鋼骨鋼筋混凝土', 2026, '115使字第0001號', false)""")
+                   ('臺北市', '某區', '某路100號', 31, 7, 'SRC 鋼骨鋼筋混凝土', 2026, '115使字第0001號', false, NULL)""")
     doors = [("臺北市", "某區", "某路100號", 121.5)]
     got = building_attrs(con, doors, floors=31)
     assert got == {"structure": "SRC 鋼骨鋼筋混凝土", "year": 2026, "year_kind": "竣工年（使照）", "floors_below": 7}

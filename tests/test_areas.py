@@ -129,7 +129,7 @@ def test_lookup_skips_area_of_permit_before_rebuild(p_floors, p_year, shown):
     con.execute("""CREATE TABLE permits AS SELECT '臺中市' AS county, '西區' AS town, '甲路1號' AS base, ?::SMALLINT AS floors_above,
                    1::SMALLINT AS floors_below, NULL::VARCHAR AS structure, ?::SMALLINT AS year, 'X1' AS permit_no, '測試' AS source,
                    NULL::VARCHAR AS usage, NULL::VARCHAR AS usage_floors, NULL::VARCHAR AS zoning, 100.0 AS bldg_area,
-                   false AS small""", [p_floors, p_year])
+                   false AS small, NULL::VARCHAR[] AS lend""", [p_floors, p_year])
     con.execute("""CREATE TABLE permit_area AS SELECT '臺中市' AS county, 'X1' AS permit_no, 1300.0 AS total_area,
                    1::SMALLINT AS bldg_n, '1F 100 m²' AS floor_areas""")
     _trade(con, 70, 100, floors=14)
@@ -156,10 +156,10 @@ def test_lookup_fills_areas_only_for_the_resolved_door():
     con = _con()
     con.execute("""CREATE TABLE permits (county VARCHAR, town VARCHAR, base VARCHAR, floors_above SMALLINT, floors_below SMALLINT,
                    structure VARCHAR, year SMALLINT, permit_no VARCHAR, source VARCHAR, usage VARCHAR, usage_floors VARCHAR,
-                   zoning VARCHAR, bldg_area DOUBLE, small BOOLEAN)""")
+                   zoning VARCHAR, bldg_area DOUBLE, small BOOLEAN, lend VARCHAR[])""")
     for town in ("西區", "北區"):
         con.execute("INSERT INTO addresses (county, town, base, \"full\") VALUES ('臺中市', ?, '甲路1號', '甲路1號')", [town])
-    con.execute("INSERT INTO permits VALUES ('臺中市', '西區', '甲路1號', 12, 1, NULL, 2010, 'X1', '測試', NULL, NULL, NULL, 100, false)")
+    con.execute("INSERT INTO permits VALUES ('臺中市', '西區', '甲路1號', 12, 1, NULL, 2010, 'X1', '測試', NULL, NULL, NULL, 100, false, NULL)")
     con.execute("CREATE TABLE permit_area AS SELECT '臺中市' AS county, 'X1' AS permit_no, 1300.0 AS total_area, 2::SMALLINT AS bldg_n")
     _trade(con, 70, 100)
     _trade(con, 90, 100, floors=4)  # 樓層和本棟不同
@@ -191,7 +191,7 @@ def test_to_trades_areas_are_square_metres():
 
 def test_autodeploy_rebuilds_areas():
     assert autodeploy.rebuild_steps(["sitefloor/trades.py"]) == ["trades", "areas", "export"]
-    assert autodeploy.rebuild_steps(["sitefloor/areas.py", "sitefloor/permits.py"]) == ["areas", "export"]
+    assert autodeploy.rebuild_steps(["sitefloor/areas.py"]) == ["areas", "export"]
 
 
 @pytest.mark.parametrize(("p_year", "stale"), [(2002, True), (2016, False)])
@@ -203,7 +203,7 @@ def test_permit_before_rebuild_is_ignored(p_year, stale):
     con.execute("INSERT INTO addresses (county, town, base, \"full\") VALUES ('臺中市', '西區', '甲路1號', '甲路1號')")
     con.execute("""CREATE TABLE permits AS SELECT '臺中市' AS county, '西區' AS town, '甲路1號' AS base, 7::SMALLINT AS floors_above,
                    1::SMALLINT AS floors_below, '磚造' AS structure, ?::SMALLINT AS year, 'X1' AS permit_no, '測試' AS source,
-                   '旅館' AS usage, '1–7F 旅館' AS usage_floors, '商業區' AS zoning, 100.0 AS bldg_area, false AS small""", [p_year])
+                   '旅館' AS usage, '1–7F 旅館' AS usage_floors, '商業區' AS zoning, 100.0 AS bldg_area, false AS small, NULL::VARCHAR[] AS lend""", [p_year])
     _trade(con, 70, 100, floors=14)
     con.execute("UPDATE trades SET built_year = 2019")
     con.execute(derive.SQL)
@@ -226,7 +226,7 @@ def test_taller_sibling_permit_floor_usage_is_dropped():
     con.execute("""CREATE TABLE permits AS SELECT '臺中市' AS county, '西區' AS town, '甲路1號' AS base, 14::SMALLINT AS floors_above,
                    5::SMALLINT AS floors_below, '鋼骨／鋼構' AS structure, 2019::SMALLINT AS year, 'X1' AS permit_no,
                    '測試' AS source, '零售商場' AS usage, '1–14F 零售商場' AS usage_floors, '商業區' AS zoning,
-                   100.0 AS bldg_area, false AS small""")
+                   100.0 AS bldg_area, false AS small, NULL::VARCHAR[] AS lend""")
     _trade(con, 70, 100, floors=1)
     con.execute("UPDATE trades SET built_year = 2019")
     con.execute(derive.SQL)

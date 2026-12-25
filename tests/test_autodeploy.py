@@ -149,6 +149,6 @@ def test_idle_run_does_not_write_state(monkeypatch, tmp_path):
 
 def test_permit_tables_rebuild_permits():
     from sitefloor.autodeploy import rebuild_steps
-    for f in ("curated/landmark_permits.csv", "curated/door_permits.csv"):
+    for f in ("curated/landmark_permits.csv", "curated/door_permits.csv", "sitefloor/permits.py", "sitefloor/permit_split.py"):
         steps = rebuild_steps([f])
         assert steps.index("permits") < steps.index("osm") < steps.index("export")

@@ -253,13 +253,13 @@ SELECT idx, c_floors, c_below, c_year, c_source FROM (
 # 使用執照：門牌直接比對；之號沒有使照時退回主號
 _PERMIT_SQL = f"""
 WITH k AS (
-    SELECT idx, county, town, base AS b, 0 AS pri FROM q
-    UNION ALL SELECT idx, county, town, base_main, 1 FROM q WHERE base_main <> base
+    SELECT idx, county, town, base AS orig, base AS b, 0 AS pri FROM q
+    UNION ALL SELECT idx, county, town, base, base_main, 1 FROM q WHERE base_main <> base
 )
 SELECT k.idx, p.floors_above AS p_floors, p.floors_below AS p_below, p.structure AS p_structure, p.year AS p_year,
        p.permit_no AS p_no, p.source AS p_source, (k.pri = 0) AS p_exact
 FROM k JOIN permits p ON p.base = k.b AND {_KMATCH.format(t="p")} AND NOT p.small
-WHERE k.pri = 0 OR p.source IS DISTINCT FROM '{permit_split.API_SOURCE}'
+WHERE {permit_split.may_borrow('p', 'k.orig')}
 QUALIFY row_number() OVER (PARTITION BY k.idx ORDER BY k.pri, p.year DESC) = 1
 """
 # 使照樓層對實價完全相符（2026-11-04）：臺北 95.8%、臺南公寓大廈 94.6% → 高；新北、新竹市 91.6% → 中
@@ -729,14 +729,14 @@ def _add_areas(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> pd.DataFrame
 
 _PERMIT_USE_SQL = f"""
 WITH k AS (
-    SELECT i, county, town, base AS b, 0 AS pri FROM rk
-    UNION ALL SELECT i, county, town, base_main, 1 FROM rk WHERE base_main <> base
+    SELECT i, county, town, base AS orig, base AS b, 0 AS pri FROM rk
+    UNION ALL SELECT i, county, town, base, base_main, 1 FROM rk WHERE base_main <> base
 )
 SELECT k.i, p.usage AS p_usage, p.usage_floors AS p_usage_floors, p.zoning AS p_zoning,
        p.floors_above AS p_floors, p.year AS p_year FROM k
 JOIN permits p ON p.county = k.county AND p.town = k.town AND p.base = k.b
 WHERE (p.usage IS NOT NULL OR p.zoning IS NOT NULL) AND NOT p.small
-  AND (k.pri = 0 OR p.source IS DISTINCT FROM '{permit_split.API_SOURCE}')
+  AND {permit_split.may_borrow('p', 'k.orig')}
 QUALIFY row_number() OVER (PARTITION BY k.i ORDER BY k.pri, (p.usage IS NULL), p.year DESC) = 1"""
 
 
@@ -983,7 +983,7 @@ def building_attrs(con: duckdb.DuckDBPyConnection, doors, floors: int | None = N
     p_sql = (f"""{keys}
         SELECT p.structure, p.year, p.floors_below, p.floors_above, {{pno}} FROM k
         JOIN permits p ON p.county = k.county AND p.town = k.town AND p.base = k.base
-        WHERE NOT p.small
+        WHERE NOT p.small AND {permit_split.may_borrow('p', 'k.orig')}
         ORDER BY k.pri, coalesce(p.floors_above = ?::INTEGER, false) DESC, p.year DESC NULLS LAST LIMIT 1""")
     try:
         p = con.execute(p_sql.format(pno="p.permit_no"), [*args, floors]).fetchone()
@@ -1045,8 +1045,8 @@ def building_risk(con: duckdb.DuckDBPyConnection, doors, floors: int | None = No
     rk_cte = (
         "WITH rk0 AS (SELECT unnest(?::INTEGER[]) AS i, unnest(?::VARCHAR[]) AS county, "
         "unnest(?::VARCHAR[]) AS town, unnest(?::VARCHAR[]) AS base), "
-        "rk AS (SELECT i, county, town, base, 0 AS pri FROM rk0 "
-        "UNION ALL SELECT i, county, town, regexp_replace(base, '之\\d+號$', '號'), 1 "
+        "rk AS (SELECT i, county, town, base AS orig, base, 0 AS pri FROM rk0 "
+        "UNION ALL SELECT i, county, town, base, regexp_replace(base, '之\\d+號$', '號'), 1 "
         "FROM rk0 WHERE regexp_matches(base, '之\\d+號$'))"
     )
     cov: list[tuple[str, str]] | None = None
@@ -1075,6 +1075,7 @@ def building_risk(con: duckdb.DuckDBPyConnection, doors, floors: int | None = No
             SELECT rk.i, p.usage, p.usage_floors, p.zoning, p.floors_above, p.year FROM rk
             JOIN permits p ON p.county = rk.county AND p.town = rk.town AND p.base = rk.base
             WHERE (p.usage IS NOT NULL OR p.zoning IS NOT NULL) AND NOT p.small
+              AND {permit_split.may_borrow('p', 'rk.orig')}
             QUALIFY row_number() OVER (PARTITION BY rk.i ORDER BY rk.pri, (p.usage IS NULL), p.year DESC) = 1""",
             [idxs, cs, ts, bs]).fetchall()
     except duckdb.CatalogException:

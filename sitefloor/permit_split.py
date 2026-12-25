@@ -19,6 +19,38 @@ BIG = 3.0  # 使照建築面積是外框的幾倍以上：外框只是其中一�
 # 全國建管系統的使照只給門牌完全相同的用：借給之號（16之2號 → 16號）和實價相符只有 61%（基隆 113 個，2026-12-25）
 API_SOURCE = "全國建管系統使用執照"
 
+# 臺北的使照逐一列出門牌，沒列到的之號多半是別棟：和主號在同一個外框的才借（和實價相符 31／40，不同外框只有 7／97，2026-12-25）。
+# 其他縣市的使照常只寫主號，不限制
+SAME_OUTLINE_COUNTY = "臺北市"
+
+
+def may_borrow(p: str, door: str) -> str:
+    """SQL 條件：門牌 door 能不能用使照 p。permits.lend 是可以借用的之號門牌，NULL＝不限；門牌自己的使照一律可用。"""
+    return f"({p}.base = {door} OR {p}.lend IS NULL OR list_contains({p}.lend, {door}))"
+
+
+def mark_lend(con) -> int:
+    """填 permits.lend（要先有 door_osm）；回傳臺北可借用的之號門牌數。
+    同一個外框：門牌點落在同一個建物圖或 OSM 外框內，或座標相同。"""
+    con.execute("UPDATE permits SET lend = CASE WHEN source = ? OR county = ? THEN []::VARCHAR[] END",
+                [API_SOURCE, SAME_OUTLINE_COUNTY])
+    con.execute("""
+        WITH a AS (
+            SELECT d.county, d.town, d.base, min(d.bldg_uid) FILTER (WHERE d.match = 'within') AS bldg,
+                   avg(d.lon) AS lon, avg(d.lat) AS lat, min(o.osm_uid) AS osm
+            FROM addresses d LEFT JOIN door_osm o USING (county, town, base)
+            WHERE d.county = ? GROUP BY ALL),
+        ok AS (
+            SELECT m.county, m.town, m.base, list(s.base ORDER BY s.base) AS lend
+            FROM a s JOIN a m ON m.county = s.county AND m.town = s.town AND m.base = regexp_replace(s.base, '之\\d+號$', '號')
+            WHERE m.base <> s.base AND (s.bldg = m.bldg OR s.osm = m.osm
+                                        OR (abs(s.lon - m.lon) < 1e-5 AND abs(s.lat - m.lat) < 1e-5))
+            GROUP BY ALL)
+        UPDATE permits p SET lend = ok.lend FROM ok
+        WHERE p.county = ok.county AND p.town = ok.town AND p.base = ok.base AND p.source IS DISTINCT FROM ?""",
+                [SAME_OUTLINE_COUNTY, API_SOURCE])
+    return con.execute("SELECT coalesce(sum(len(lend)), 0) FROM permits").fetchall()[0][0]
+
 
 def outvoted(trade, permit, levels) -> bool:
     """使照和 OSM 標註互相一致（差一層內）、實價卻和兩者都差 2 層以上：採使照。

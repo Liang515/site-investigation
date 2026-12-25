@@ -381,6 +381,8 @@ def main():
     b = b.merge(tf, on="uid", how="left")
     b.loc[b.building.isin(NO_TRADE_FLOORS), "trade_floors"] = None
     mark_small_permits(con, b)
+    if con.execute("SELECT count(*) FROM information_schema.tables WHERE table_name = 'permits'").fetchall()[0][0]:
+        print(f"  臺北和主號同一外框、可借用使照的之號門牌：{permit_split.mark_lend(con):,}")
     n_split = permit_split.apply(con, outline_info(b))
     print(f"  一張使照好幾棟：{n_split:,} 門牌改用所在那棟的樓層")
     # 棟內門牌的使用執照樓層眾數（permits.py 要先跑；地圖上色和建物卡片用，和地址查詢的使照樓層一致）
@@ -394,7 +396,7 @@ def main():
                 FROM door_osm o JOIN permits p ON p.county = o.county AND p.town = o.town
                      AND p.base IN (o.base, regexp_replace(o.base, '之\\d+號$', '號'))
                 WHERE p.floors_above BETWEEN 1 AND 110 AND NOT p.small
-                  AND (p.base = o.base OR p.source IS DISTINCT FROM '{permit_split.API_SOURCE}')
+                  AND {permit_split.may_borrow('p', 'o.base')}
                 QUALIFY row_number() OVER (PARTITION BY o.county, o.town, o.base
                                            ORDER BY (p.base = o.base) DESC, p.year DESC) = 1)
             GROUP BY ALL)

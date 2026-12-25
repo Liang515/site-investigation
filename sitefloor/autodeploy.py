@@ -5,7 +5,7 @@
 - 和上次部署的 commit（data/state/deployed.json）比對，沒有新 commit 就什麼都不做
 - 最新的 commit 推上來滿 QUIET_S 秒、期間沒有更新的 commit 才部署：連續 push 時合併成一次部署
   （Vercel 每次部署都會用掉一些 CPU 時間額度；--force 不等）
-- 依改到的檔案決定要重建什麼（rebuild_steps）；改到 risk、road_pts、trades、areas 程式會重跑該步驟；改到其他建庫程式時只部署程式，資料等每週更新重建
+- 依改到的檔案決定要重建什麼（rebuild_steps）；改到 risk、road_pts、trades、areas、使照程式會重跑該步驟；改到其他建庫程式時只部署程式，資料等每週更新重建
 - 部署失敗只通知一次（同一個 commit 不重試）；修好再 push 新 commit 就會重新部署
 - 和每週更新共用一把鎖（pipeline_lock），不會同時寫資料庫
 
@@ -29,7 +29,8 @@ LOCK = ROOT / "data" / "state" / "pipeline.lock"
 SERVE_DIR = ROOT / "data" / "serve"
 # 改到這些檔案時要重建的步驟（其餘建庫程式的改動等每週更新重建）
 NAMES_FILES = {"sitefloor/names.py", "curated/building_names.csv"}
-PERMIT_TABLES = {"curated/landmark_permits.csv", "curated/door_permits.csv"}
+# 使照的程式：查詢要用到它們產生的欄位（permits.lend），不能等每週更新
+PERMIT_FILES = {"curated/landmark_permits.csv", "curated/door_permits.csv", "sitefloor/permits.py", "sitefloor/permit_split.py"}
 STATS_FILES = {"sitefloor/stats.py"}
 RISK_FILES = {"sitefloor/risk.py", "sitefloor/factory.py", "sitefloor/business.py"}  # 重跑約 1.5 分鐘；stats 用到 door_risk
 EXPORT_FILES = {"sitefloor/export.py"}
@@ -105,7 +106,7 @@ def rebuild_steps(files: list[str] | None) -> list[str]:
     for f in files:
         if f in NAMES_FILES:
             steps.add("names")
-        elif f in PERMIT_TABLES:
+        elif f in PERMIT_FILES:
             steps |= NEEDS["permits"]
         elif f.startswith("curated/"):  # 人工校正樓層、自訂建物外框：osm 步驟會一起重建名稱表
             steps |= NEEDS["curated"]
