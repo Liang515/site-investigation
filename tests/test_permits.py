@@ -151,3 +151,12 @@ def test_usable_rejects_tall_gas_station():
     from sitefloor.permit_api import usable
     assert not usable(5, 260.0, "某某加油站", None, 1450.0)
     assert usable(2, 63.0, "某某加油站", None, 1080.0)
+
+
+def test_weak_adds_only_unreliable_estimates():
+    from sitefloor.permit_api import needs_permit
+    near, lane = "推估：附近 100 公尺實價", "推估：同巷鄰近門牌"
+    assert needs_permit(None, None, "無", weak=False) and needs_permit(float("nan"), None, "無", weak=True)
+    assert not needs_permit(4, near, "低", weak=False)
+    assert needs_permit(4, near, "低", weak=True) and needs_permit(4, "推估：同路門牌", "低", weak=True)
+    assert not needs_permit(4, near, "中", weak=True) and not needs_permit(4, lane, "低", weak=True)

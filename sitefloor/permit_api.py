@@ -6,14 +6,16 @@
 地標多是院區、園區，執照可能是別棟的，所以只用來補沒有樓層的建物，並排除看起來是別棟的（usable）。
 
 一般門牌（--doors 縣市）：只查沒有樓層的門牌，存 data/raw/permits/door_api/，整理成 curated/door_permits.csv。
-抽樣有實價的門牌：基隆查到的 61 個有 56 個相符，宜蘭、南投 83 個有 75 個相符（2026-12-25）。
+抽樣有實價的門牌：基隆查到的 186 個有 164 個相符（2026-12-26），宜蘭、南投 83 個有 75 個相符（2026-12-25）。
 
 用法：uv run python -m sitefloor.permit_api [--build-only]
-      uv run python -m sitefloor.permit_api --doors 基隆市 [--build-only]
+      uv run python -m sitefloor.permit_api --doors 基隆市 [--weak] [--build-only]
+      --weak：連樓層只靠不可靠推估（WEAK）的門牌也查
 """
 
 import csv
 import json
+import math
 import re
 import sys
 import time
@@ -27,6 +29,8 @@ RAW = Path("data/raw/permits/landmark_api")
 OUT = Path("curated/landmark_permits.csv")
 DOOR_RAW = Path("data/raw/permits/door_api")
 DOOR_OUT = Path("curated/door_permits.csv")
+# 不可靠的推估：基隆隨機抽查，附近實價（信心低）和使照相符 4／18、同路 0／2；其他推估 67／86，不值得查（2026-12-25）
+WEAK = ("推估：附近", "推估：同路")
 MAX_ERRORS = 25  # 連續失敗這麼多次就停（對方停機或擋連線），之後可接續
 HOSTS = {
     "臺中市": "mcgbm.taichung.gov.tw", "桃園市": "building.tycg.gov.tw", "基隆市": "master.klcg.gov.tw",
@@ -129,8 +133,15 @@ def fetch(county: str, doors: list[tuple[str, str]], raw: Path = RAW) -> str:
     return f"  {county}：新查 {n:,}、失敗 {err:,}、還沒查 {left:,}"
 
 
-def missing_doors(county: str) -> list[tuple[str, str]]:
-    """查地址完全查不到樓層的門牌，連推估都沒有的（要有路名；只寫「6號」的查不到）。"""
+def needs_permit(floors, source, confidence, *, weak: bool) -> bool:
+    """要不要查使照：完全沒有樓層的；weak 時加上只有不可靠推估的。"""
+    if floors is None or math.isnan(floors):
+        return True
+    return weak and confidence == "低" and str(source).startswith(WEAK)
+
+
+def missing_doors(county: str, *, weak: bool = False) -> list[tuple[str, str]]:
+    """查地址查不到樓層的門牌（要有路名；只寫「6號」的查不到）；weak：加上只有不可靠推估的。"""
     from sitefloor.db import connect
     from sitefloor.lookup import lookup_many
 
@@ -144,8 +155,8 @@ def missing_doors(county: str) -> list[tuple[str, str]]:
     out = []
     for i in range(0, len(rows), 5000):
         part = rows[i:i + 5000]
-        floors = lookup_many(con, [f"{county}{t}{b}" for t, b in part]).floors_above
-        out += [d for d, unknown in zip(part, floors.isna(), strict=True) if unknown]
+        r = lookup_many(con, [f"{county}{t}{b}" for t, b in part])
+        out += [d for d, *x in zip(part, r.floors_above, r.source, r.confidence, strict=True) if needs_permit(*x, weak=weak)]
     con.close()
     return out
 
@@ -204,8 +215,8 @@ def main() -> None:
             sys.exit(f"--doors 後面要寫縣市，可用：{'、'.join(HOSTS)}")
         if "--build-only" not in sys.argv:
             DOOR_RAW.mkdir(parents=True, exist_ok=True)
-            doors = missing_doors(county)
-            print(f"  {county}：沒有樓層的門牌 {len(doors):,}", flush=True)
+            doors = missing_doors(county, weak="--weak" in sys.argv)
+            print(f"  {county}：要查的門牌 {len(doors):,}", flush=True)
             print(fetch(county, doors, DOOR_RAW), flush=True)
         print(f"  {DOOR_OUT}：{build(DOOR_RAW, DOOR_OUT, landmarks=False):,} 個門牌")
         return
