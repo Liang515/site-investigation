@@ -37,9 +37,11 @@ def _num(s) -> float:
     return float(m[0]) if m else 0.0
 
 
-def _year(s) -> int | None:
-    m = re.match(r"0*(\d{2,3})年", str(s or ""))
-    return int(m[1]) + 1911 if m else None
+def permit_year(x: dict) -> int | None:
+    """竣工年，沒有就用發照年；竣工日期偶爾打錯（民國 1、2 年），不合理的不採用。"""
+    from sitefloor.permits import _roc_year
+
+    return _roc_year(x.get("竣工日期")) or _roc_year(x.get("發照日期"))
 
 
 def query(county: str, town: str, base: str) -> list[dict]:
@@ -64,7 +66,7 @@ def pick(base: str, permits: list[dict]) -> dict | None:
            and any(door(g) == base for g in x.get("門牌") or [])]
     if len({_num(x["地上層數"]) for x in hit}) != 1:
         return None
-    return max(hit, key=lambda x: _year(x.get("竣工日期")) or _year(x.get("發照日期")) or 0)
+    return max(hit, key=lambda x: permit_year(x) or 0)
 
 
 def usable(floors: int, bldg_area: float, name: str | None, levels, outline: float | None) -> bool:
@@ -135,7 +137,7 @@ def build() -> int:
             x = pick(r["key"][1], r["data"])
             if x and usable(int(_num(x["地上層數"])), _num(x["建築面積"]), *where.get((path.stem, *r["key"]), (None, None, None))):
                 out.append((path.stem, *r["key"], int(_num(x["地上層數"])), int(_num(x["地下層數"])), x["構造別"] or "",
-                            _year(x["竣工日期"]) or _year(x["發照日期"]) or "", x["核發執照字號"],
+                            permit_year(x) or "", x["核發執照字號"],
                             usage_text(use_groups(x["建築物用途"])) or "", _num(x["建築面積"]) or ""))
     with OUT.open("w", newline="") as f:
         w = csv.writer(f, lineterminator="\n")

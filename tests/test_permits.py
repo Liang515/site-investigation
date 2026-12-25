@@ -75,3 +75,10 @@ def test_landmark_api_usable():
     assert not usable(22, 1300, "某車站", 1, 1700)  # 和 OSM 差太多
     assert not usable(10, 12000, "某大樓", None, 3800)  # 整個園區的執照
     assert not usable(17, 0, "某派出所", None, 900) and not usable(22, 1300, "捷運某站", None, 1700)
+
+
+def test_landmark_api_year_ignores_typos():
+    from sitefloor.permit_api import permit_year
+    assert permit_year({"竣工日期": "001年10月22日", "發照日期": "090年12月26日"}) == 2001  # 竣工日期打錯，改用發照日期
+    assert permit_year({"竣工日期": "100年10月26日", "發照日期": "101年01月04日"}) == 2011
+    assert permit_year({"竣工日期": "", "發照日期": None}) is None
