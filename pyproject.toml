@@ -26,6 +26,9 @@ build = [
 dev = [
     "pytest>=9.2.0",
 ]
+mcp = [
+    "mcp>=2.4.1",
+]
 
 [tool.uv]
 default-groups = ["dev", "build"]

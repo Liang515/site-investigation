@@ -59,6 +59,7 @@ uv run uvicorn app.server:app --port 8765   # 開 http://localhost:8765
 ```bash
 uv run python -m sitefloor.build taichung taipei   # 建物圖、門牌點位 → data/db/sitefloor.duckdb
 uv run python -m sitefloor.build osm_addr road_towns  # 沒有門牌點位的縣市改用 OSM 地址；嘉義市用道路判斷行政區
+uv run python -m sitefloor.door_coords             # 校正同一門牌、座標卻相距很遠的點
 uv run python -m sitefloor.trades plvr             # 實價登錄 → trades
 uv run python -m sitefloor.derive                  # 推估用的衍生表（同棟、同巷、附近實價）
 uv run python -m sitefloor.permits                 # 使用執照（data/raw/permits/，來源見 sitefloor/permits.py）
@@ -108,6 +109,7 @@ uv run pytest -q
 ```
 sitefloor/address.py   地址正規化（全形、台/臺、段號、樓層、之號、舊縣市名）
 sitefloor/build.py     各來源 → DuckDB（buildings, addresses）
+sitefloor/door_coords.py  同一門牌座標相距 200 公尺以上時，選離鄰近門牌最近的那個
 sitefloor/trades.py    實價資料 → trades 表（全國實價登錄季檔／本期、臺北市週報）
 sitefloor/derive.py    推估用的衍生表：door_trade、trade_doors（同巷）、same_bldg（同棟）、trade_pts（附近實價）
 sitefloor/permits.py   使用執照（臺北、新北、新竹市、臺南公寓大廈）→ permits
@@ -118,10 +120,21 @@ sitefloor/suggest.py   模糊搜尋（路名比對用 derive 產生的 roads 表
 sitefloor/coverage.py  各縣市涵蓋率 → coverage 表
 sitefloor/landmarks.py 地標名稱 → 門牌
 sitefloor/lookup.py    單筆/批次查詢：實價、同棟、同巷、建物圖、附近實價、同路依信心排序合併
+sitefloor/mcp_server.py  MCP 查詢介面（本機 stdio）
 app/server.py          FastAPI；app/static/index.html 地圖介面
 docs/                  盤點報告
 data/raw/              原始資料（不進版控）
 ```
+
+## 給 AI 工具用的查詢介面（MCP）
+
+讓 Claude 等 AI 工具直接查 COPE 資料（構造、用途、消防防護、曝險），不含價格。讀本機的 `data/serve`，不經過正式站，也不記使用次數：
+
+```
+claude mcp add building-cope -- uv run --directory <專案路徑> --group mcp python -m sitefloor.mcp_server
+```
+
+工具：`lookup_building`（一個地址）、`lookup_buildings`（最多 50 個）、`suggest_address`（地址不完整或只知道名稱）。套件在 `mcp` 群組，網站部署不會安裝。
 
 ## 人工校正與使用者回報
 
