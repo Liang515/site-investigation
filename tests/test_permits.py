@@ -52,3 +52,26 @@ def test_tainan_areas_joined_by_permit_number(tmp_path, monkeypatch):
     assert [r["total_area"] for r in permits.tainan_apartments()] == [600, None, None, None, None, None]
     (tmp_path / "tn_use_1.csv").unlink()  # 缺檔：照常讀清冊
     assert [r["total_area"] for r in permits.tainan_apartments()] == [None] * 6
+
+
+def test_landmark_api_pick():
+    from sitefloor.permit_api import pick
+
+    def permit(floors, no, kind="新建", year="090", road="中正路", num="16號"):
+        return {"地上層數": f"{floors}層", "核發執照字號": no, "建造類別": kind, "竣工日期": f"{year}年01月01日",
+                "門牌": [{"路街段巷弄": road, "號": num}]}
+
+    door = "中正路16號"
+    assert pick(door, [permit(5, "a"), permit(5, "b", year="100"), permit(9, "c", num="160號")])["核發執照字號"] == "b"
+    assert pick(door, [permit(5, "a"), permit(1, "b", kind="增建")])["地上層數"] == "5層"
+    assert pick(door, [permit(5, "a"), permit(9, "b")]) is None  # 樓層不一致，分不出是哪一棟
+    assert pick(door, []) is None
+
+
+def test_landmark_api_usable():
+    from sitefloor.permit_api import usable
+    assert usable(12, 400, "某飯店", None, 900) and usable(5, 0, None, 4, None)
+    assert not usable(1, 100, "某醫院", None, 7000)  # 院區裡的附屬建物
+    assert not usable(22, 1300, "某車站", 1, 1700)  # 和 OSM 差太多
+    assert not usable(10, 12000, "某大樓", None, 3800)  # 整個園區的執照
+    assert not usable(17, 0, "某派出所", None, 900) and not usable(22, 1300, "捷運某站", None, 1700)

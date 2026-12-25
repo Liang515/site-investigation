@@ -6,7 +6,8 @@
 - 新竹市使用執照清冊（163823，CSV，101 年起）：門牌地址
 - 臺南市公寓大廈管理委員會清冊（120168，CSV）：建築物地址、地上層數（附使照字號）
 - 臺南市政府使用執照資料（121026，CSV，100 年起）：只有地號、沒有門牌，只用來依使照字號補清冊的總樓地板面積
-新竹縣使照只有地號、沒有門牌，對不到地址，不收。
+- 全國建管系統開放介接（curated/landmark_permits.csv，見 permit_api.py）：八個縣市的地標門牌
+新竹縣使照開放資料只有地號、沒有門牌，對不到地址，不收。
 
 欄位：county, town, base, floors_above, floors_below, structure, year（竣工年；沒有就用使照發照年）, permit_no, source,
 usage（核准用途，依建築技術規則使用類組歸類，臺北依樓地板面積由大到小）、usage_floors（臺北：各樓層用途摘要）、zoning（使用分區）、
@@ -393,7 +394,22 @@ def tainan_apartments() -> list[dict]:
     return out
 
 
-SOURCES = {"臺北": taipei, "新北": new_taipei, "新竹市": hsinchu_city, "臺南公寓大廈": tainan_apartments}
+API_SOURCE = "全國建管系統使用執照"
+
+
+def landmark_api() -> list[dict]:
+    path = Path("curated/landmark_permits.csv")
+    if not path.exists():
+        return []
+    d = pd.read_csv(path, dtype=str)
+    out = [_row(r.county, f"{r.county}{r.town}{r.base}", r.floors_above, r.floors_below, r.structure, _int(r.year), r.permit_no,
+                API_SOURCE, r.usage if isinstance(r.usage, str) else None, bldg_area=r.bldg_area)
+           for r in d.itertuples()]
+    return [x for x in out if x]
+
+
+SOURCES = {"臺北": taipei, "新北": new_taipei, "新竹市": hsinchu_city, "臺南公寓大廈": tainan_apartments,
+           "全國建管（地標）": landmark_api}
 
 
 def fill_town(con, df: pd.DataFrame) -> pd.DataFrame:
@@ -424,8 +440,9 @@ def main():
     con = connect(write=True)
     df = fill_town(con, df)
     df = df[df.town != ""]
-    # 同一門牌多張使照：取最新
-    df = df.sort_values("year", na_position="first").drop_duplicates(["county", "town", "base"], keep="last")
+    # 同一門牌多張使照：縣市自己的資料優先於全國建管介接，再取最新；同年取樓層高的（不加這個條件，每次重建挑到的可能不同張）
+    df["local"] = df.source != API_SOURCE
+    df = df.sort_values(["local", "year", "floors_above", "permit_no"], na_position="first").drop(columns="local").drop_duplicates(["county", "town", "base"], keep="last")
     df = df.astype({"floors_above": "Int16", "floors_below": "Int16", "year": "Int16"})
     df["small"] = False
     con.execute("CREATE OR REPLACE TABLE permits AS SELECT * FROM df")

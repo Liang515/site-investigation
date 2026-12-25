@@ -97,6 +97,8 @@ uv run pytest -q
 
 臺北市實價週報：`uv run python -m sitefloor.trades taipei_weekly`（每次另存一份快照到 `data/raw/tp_weekly/`，累積後去重；要每週跑才會累積）。
 
+地標使用執照：`uv run python -m sitefloor.permit_api`（全國建管系統開放介接，臺中、桃園、基隆、宜蘭、南投、花蓮、新竹市、新竹縣；慢，約 1–2 小時，可中斷續跑），結果在 `curated/landmark_permits.csv`，不在每週更新裡。
+
 門牌點位下載：`uv run python -m sitefloor.fetch_addr [縣市…]`（只取最新版本；每週更新偵測到新版時會自動下載重建）。
 
 ## 結構

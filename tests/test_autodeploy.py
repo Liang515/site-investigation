@@ -145,3 +145,9 @@ def test_idle_run_does_not_write_state(monkeypatch, tmp_path):
     before = autodeploy.STATE.stat().st_mtime_ns
     assert autodeploy.main([]) == 0
     assert autodeploy.STATE.stat().st_mtime_ns == before  # 沒有新 commit：不寫檔
+
+
+def test_landmark_permits_rebuild_permits():
+    from sitefloor.autodeploy import rebuild_steps
+    steps = rebuild_steps(["curated/landmark_permits.csv"])
+    assert steps.index("permits") < steps.index("osm") < steps.index("export")

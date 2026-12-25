@@ -103,6 +103,8 @@ def rebuild_steps(files: list[str] | None) -> list[str]:
     for f in files:
         if f in NAMES_FILES:
             steps.add("names")
+        elif f == "curated/landmark_permits.csv":
+            steps |= NEEDS["permits"]
         elif f.startswith("curated/"):  # 人工校正樓層、自訂建物外框：osm 步驟會一起重建名稱表
             steps |= NEEDS["curated"]
         elif f in RISK_FILES:
