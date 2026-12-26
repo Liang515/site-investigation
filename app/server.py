@@ -750,7 +750,8 @@ def _minus_parts(g, parts: list):
     """外框扣掉分棟。OSM 外框偶爾自己打結，直接相減會丟例外、整個畫面都載不出來，所以先修正幾何。"""
     import shapely
 
-    return shapely.difference(shapely.make_valid(g), shapely.union_all(shapely.make_valid(parts)))
+    fix = {"method": "structure", "keep_collapsed": False}  # 只留面，不留尖刺變成的線段
+    return shapely.difference(shapely.make_valid(g, **fix), shapely.union_all(shapely.make_valid(parts, **fix)))
 
 
 def _ring_json(ring: list) -> str:

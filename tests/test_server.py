@@ -819,3 +819,16 @@ def test_broken_part_outline_does_not_fail_the_whole_view():
     bowtie = shapely.Polygon([(1, 1), (5, 5), (5, 1), (1, 5)])
     left = _minus_parts(whole, [bowtie, shapely.box(6, 6, 8, 8)])
     assert left.is_valid and left.area == 100 - 8 - 4
+
+
+def test_spiked_outline_and_collapsed_part_stay_polygons():
+    """外框帶尖刺、分棟退化成一條線時，修正後只留面，不能混進線段（相減會丟例外）。"""
+    import shapely
+
+    from app.server import _minus_parts
+
+    spiked = shapely.Polygon([(0, 0), (10, 0), (10, 10), (0, 10), (0, 5), (15, 5), (0, 5), (0, 0)])
+    line = shapely.Polygon([(1, 1), (5, 5), (1, 1)])
+    left = _minus_parts(spiked, [line, shapely.box(6, 6, 8, 8)])
+    assert left.geom_type in ("Polygon", "MultiPolygon")
+    assert left.area == pytest.approx(96)
