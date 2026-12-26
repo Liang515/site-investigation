@@ -43,7 +43,7 @@ def test_known_floors_set_the_wall_and_height_is_total():
 def test_skips_outlines_that_are_not_one_hall():
     assert roof_segments(shapely.box(121.0, 25.0, 121.001, 25.001), "temple") is None  # 超過 7,000 m² 的是整個園區
     u = BOX.difference(shapely.box(121.00005, 25.00003, 121.00015, 25.0001))  # ㄇ字形
-    assert roof_segments(u, "temple") is None
+    assert roof_segments(u, "gate") is None  # 城門不方正的看不出城樓在哪裡
     assert roof_segments(shapely.box(121.0, 25.0, 121.00002, 25.00002), "temple") is None  # 小祠
 
 
@@ -90,3 +90,27 @@ def test_stadium_needs_a_field_sized_outline():
 def test_flat_roof_tag_wins_over_pagoda():
     assert roof_kind(None, "pagoda", None, None, "flat") is None
     assert roof_kind(None, "pagoda", None, None, None) == "pagoda"
+
+
+def _covered(segs, z):
+    return shapely.union_all([shapely.Polygon(r[0], r[1:]) for r, z0, z1 in segs if z0 <= z < z1])
+
+
+@pytest.mark.parametrize("kind", ["temple", "church", "gabled", "hipped"])
+def test_odd_outlines_get_a_roof_that_follows_them(kind):
+    """ㄇ字形、有天井的套不了長方形屋頂：沿外框往內收，不蓋到院子，也不要退回平頂方塊。"""
+    hole = shapely.box(121.00013, 25.00013, 121.00027, 25.00022)
+    for g in (shapely.box(121.0, 25.0, 121.0004, 25.0003).difference(shapely.box(121.0001, 25.0001, 121.0003, 25.0003)),
+              shapely.box(121.0, 25.0, 121.0004, 25.00035).difference(hole)):
+        segs = roof_segments(g, kind)
+        assert 3 <= len(segs) <= 12
+        assert _covered(segs, 1).area == pytest.approx(g.area, rel=0.01)
+        top = max(z1 for *_, z1 in segs)
+        assert 4 < top < 9 and _covered(segs, top - 0.01).area < g.area * 0.8
+        assert roof_segments(g, kind, floors=8) is None  # 樓層多的是大樓，照樓層畫
+
+
+def test_odd_roof_keeps_the_known_height():
+    g = shapely.box(121.0, 25.0, 121.0004, 25.0003).difference(shapely.box(121.0001, 25.0001, 121.0003, 25.0003))
+    assert roof_segments(g, "church", floors=2)[0][2] == pytest.approx(6.4)
+    assert max(z1 for *_, z1 in roof_segments(g, "church", height=9)) == pytest.approx(9)

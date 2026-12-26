@@ -1,7 +1,7 @@
 """依建物類型自動套的屋頂外型：廟宇、城門、教堂、燈塔、寶塔，以及 OSM 標了 roof:shape 的建物。
 
 有手工模型（models.py）的不用這裡的。外型是示意：斜度、屋簷依類型取常見比例，不是量測值；樓層顏色與卡片不受影響
-（樓層未知的廟宇仍是「未知」的顏色，只是畫出屋頂）。每棟最多 MAX_SEGS 段、每段多半是長方形，避免拖慢地圖。
+（樓層未知的廟宇仍是「未知」的顏色，只是畫出屋頂）。每棟最多 MAX_SEGS 段（沿外框收的 EAVE_SEGS 段），避免拖慢地圖。
 """
 
 import math
@@ -23,6 +23,11 @@ FLOOR_M = 3.2
 MAX_SEGS = 7
 MIN_SIDE = 4  # 短邊不到這麼寬的（小祠、涼亭）看不出屋頂，照舊畫方塊
 MAX_AREA = {"temple": 1500, "church": 1500, "gate": 1500}  # 更大的外框是整個廟埕、院區，套一個大屋頂反而不像
+EAVE_WALL = {"temple": 4.0, "church": 4.5, "gabled": FLOOR_M, "hipped": FLOOR_M, "pyramidal": FLOOR_M}  # 沿外框收屋頂時，樓層未知的牆高
+EAVE_STEPS = 3
+EAVE_SEGS = 12  # 收到後來斷成很多小塊的不套，避免拖慢地圖
+EAVE_AREA = 7000  # 更大的是整個園區
+EAVE_FLOORS = 3  # 樓層更多的是大樓，照樓層畫
 RECT_RATIO = 0.75  # 外框占最小外接長方形的比例低於這個就不當長方形
 OSM_SHAPES = {"gabled": "gabled", "hipped": "hipped", "half-hipped": "hipped", "hipped-and-gabled": "hipped", "mansard": "hipped",
               "pyramidal": "pyramidal", "cone": "pyramidal", "round": "round", "dome": "dome", "saltbox": "gabled"}
@@ -76,6 +81,41 @@ def roof_segments(g, kind: str, floors=None, height=None) -> list[tuple[list, fl
             return None
         flat = floors * FLOOR_M if floors else height or FLOOR_M
         return [s for p, segs in parts for s in (segs or [(_coords(p), 0, flat)])]
+    return _one_roof(g, kind, floors, height) or _eaves(g, kind, floors, height)
+
+
+def _eaves(g, kind: str, floors, height) -> list[tuple[list, float, float]] | None:
+    """套不了長方形屋頂的（ㄇ字、L 形、有天井、大院落）：牆身照外框，屋頂沿外框往內收 EAVE_STEPS 段，院子留空。"""
+    import shapely
+
+    if kind not in EAVE_WALL or (floors or 1) > EAVE_FLOORS:
+        return None
+    m, back = _meters(g)
+    poly = max(getattr(m, "geoms", [m]), key=lambda p: p.area)
+    if not poly.is_valid or not 0 < poly.area < EAVE_AREA:
+        return None
+    half = shapely.maximum_inscribed_circle(poly).length  # 最寬那一翼的一半
+    if half * 2 < MIN_SIDE:
+        return None
+    inset = min(half * 0.85, 5)
+    rise = inset * 0.55
+    if floors:
+        wall = float(floors) * FLOOR_M
+    elif height:
+        rise = min(rise, height * 0.5)
+        wall = height - rise
+    else:
+        wall = EAVE_WALL[kind]
+    segs = [(_coords(g), 0, wall)]
+    for i in range(EAVE_STEPS):
+        ring = poly.buffer(-inset * (i + 0.5) / EAVE_STEPS, join_style="mitre")
+        z0, z1 = wall + rise * i / EAVE_STEPS, wall + rise * (i + 1) / EAVE_STEPS
+        segs += [(_coords(back(p)), z0, z1) for p in getattr(ring, "geoms", [ring]) if p.area > 4]
+    return segs if len(segs) <= EAVE_SEGS else None
+
+
+def _one_roof(g, kind: str, floors, height) -> list[tuple[list, float, float]] | None:
+    """整塊外框套一個屋頂；外框不適合的回 None。"""
     m, back = _meters(g)
     poly = max(getattr(m, "geoms", [m]), key=lambda p: p.area)
     if poly.area <= 0 or not poly.is_valid:
@@ -98,7 +138,7 @@ def roof_segments(g, kind: str, floors=None, height=None) -> list[tuple[list, fl
         return None
     rectish = poly.area / (length * width) >= RECT_RATIO
     if not rectish and kind != "dome":
-        return None  # ㄇ字、L 形：不知道哪裡是正殿
+        return None  # ㄇ字、L 形：不知道哪裡是正殿，改用 _eaves
     rise = {"round": 0.25, "dome": 0.5, "pyramidal": 0.4, "church": 0.45}.get(kind, 0.3) * width
     rise = min(max(rise, 1.2), 20 if kind == "dome" else 7)
     if floors:
