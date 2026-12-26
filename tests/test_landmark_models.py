@@ -101,10 +101,10 @@ def test_with_courts_keeps_the_hole_the_outline_already_has():
     drawn = shapely.union_all([shapely.Polygon(r[0], r[1:]) for r, *_ in base])
     assert drawn.symmetric_difference(ring).area < 0.02 * ring.area
     # 外框少挖的第二個天井仍要補挖
-    second = (0.8, 0.95, 0.2, 0.8)
+    second = (0.69, 0.95, 0.2, 0.8)  # 只擦到外框既有天井的邊，仍是另一個天井
     base = [s for s in with_courts(4, court, second)(ring) if s[1] == 0]
     drawn = shapely.union_all([shapely.Polygon(r[0], r[1:]) for r, *_ in base])
-    assert not drawn.contains(shapely.Point(x0 + 0.875 * w, y0 + 0.5 * h))
+    assert not drawn.contains(shapely.Point(x0 + 0.82 * w, y0 + 0.5 * h))
     # 外框只有一個小縫隙，不算天井，照指定的位置挖
     slit = SITE.difference(shapely.box(x0 + 0.1 * w, y0 + 0.8 * h, x0 + 0.13 * w, y0 + 0.85 * h))
     base = [s for s in with_courts(4, court)(slit) if s[1] == 0]

@@ -59,7 +59,8 @@ def with_courts(wall: float, *holes: tuple[float, float, float, float]):
         own = [shapely.Polygon(r) for p in getattr(shape, "geoms", [shape]) for r in p.interiors]
         for court in (s.box(*h) for h in holes):
             # 外框自己就挖好的天井以外框為準；再挖一次位置對不準，會把旁邊的廂房切斷
-            if sum(o.area for o in own if o.intersects(court)) < 0.4 * court.area:
+            same = [o.area for o in own if o.intersection(court).area > 0.1 * min(o.area, court.area)]
+            if sum(same) < 0.4 * court.area:
                 shape = shape.difference(court)
         return [seg for ring, _, _ in s.seg(shape, 0, wall) for seg in pitched(wall)(shapely.Polygon(ring[0], ring[1:]))]
 
@@ -9226,7 +9227,7 @@ WALLS: dict[float, tuple[str, ...]] = {
 
 # 外框沒挖洞、空照圖看得到天井或前埕的院落：先扣掉空地（基地比例 x0,x1,y0,y1）再加屋頂
 COURTS: dict[str, tuple] = {
-    "osm:r21215634": (4, (0.3, 0.36, 0.37, 0.6), (0.5, 0.58, 0.3, 0.75)),  # 三落大厝
+    "osm:r21215634": (4,),  # 三落大厝
     "osm:1025983193": (4, (0.42, 1, 0.24, 0.75)),  # 曾氏宗祠
     "osm:971621359": (4, (0.55, 1, 0, 0.7)),  # 陳氏祖祠
     "osm:1290235202": (7, (0.15, 0.72, 0.2, 0.62)),  # 新竹美國學校(舊址)
@@ -9350,7 +9351,7 @@ COURTS: dict[str, tuple] = {
     "osm:782399521": (4, (0.24, 0.39, 0.1, 0.8)),  # 廣隆福德宮
     "osm:1185489812": (6.4, (0.43, 0.68, 0.32, 0.63)),  # 援勦右神元宮
     "osm:1509092100": (4, (0.22, 0.73, 0.51, 0.82)),  # 朝陽大埔北極殿
-    "osm:r7290036": (4, (0.61, 0.88, 0.11, 0.37)),  # 湖口三元宮
+    "osm:r7290036": (4,),  # 湖口三元宮
     "osm:1384251910": (4, (0.52, 0.76, 0.31, 0.56)),  # 竹南后厝龍鳳宮
     "osm:601741520": (4, (0.11, 0.4, 0.48, 0.9)),  # 海光宮
     "osm:560275359": (4, (0.23, 0.38, 0.51, 0.75)),  # 新莊文昌祠
