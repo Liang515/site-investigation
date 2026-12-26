@@ -872,7 +872,7 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
     podium = podiums(osm, levels, trusted | set(real_h) | part_parents(_cur()))  # 大外框只是裙樓、樓層卻是塔樓的
     city, drop_osm = resolve_overlaps(with_podium_floors(osm, podium), city_rows, set(MODELS), trusted, TP_PERMIT_SOURCE, osm_only, confirmed)
     city = [c for c in city if c[0] in seen]  # 範圍外的到這裡只剩判斷用途，不畫
-    shaped = [(o[0], roofs.get(o[0]), o[4], o[2]) for i, o in enumerate(osm)
+    shaped = [(o[0], roofs.get(o[0]), o[4], real_h.get(o[0]) or o[2]) for i, o in enumerate(osm)
               if i in drop_osm and (o[0] in PITCHED or o[0] in roofs)]  # 被市府外框取代、但有屋頂外型的
     drop_osm = set(drop_osm) | set(range(n_osm, len(osm)))
     names = _hover_names(_cur(), box, [o[0] for i, o in enumerate(osm) if i not in drop_osm and not o[3]])

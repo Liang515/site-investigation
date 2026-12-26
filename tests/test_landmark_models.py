@@ -114,6 +114,8 @@ def test_city_outline_keeps_the_roof_shape():
         assert max(z for *_, z in city_roof(g, 5, [(uid, None, g, None)])) == 16
         assert city_roof(g, 5, [(uid, None, translate(g, 0.0002), None)]) is None
         assert city_roof(g, 5, []) is None
+        PITCHED[uid] = lambda g: []
+        assert not city_roof(g, 5, [(uid, None, g, None)])  # 外框太小做不出外型：退回方塊，不能讓整張地圖失敗
     finally:
         PITCHED[uid] = original
     assert max(z for *_, z in city_roof(g, None, [("osm:auto", "temple", g, 20)])) == pytest.approx(20, abs=0.5)  # 沒有樓層才用 OSM 高度

@@ -1389,7 +1389,7 @@ def city_roof(g, floors, shaped) -> list | None:
         if uid not in PITCHED:
             return roof_segments(g, kind, floors, None if floors else height)
         segs = PITCHED[uid](og)
-        top = max(z1 for *_, z1 in segs)
+        top = max((z1 for *_, z1 in segs), default=0)
         k = max(1, floors * FLOOR_M / top) if floors and top > 1 else 1  # 比已知樓層矮的拉高到樓層高度；空地不拉
         return [(rings, z0 * k, z1 * k) for rings, z0, z1 in segs]
     return None
