@@ -746,6 +746,13 @@ def _feature_json(i: int, geom_json: str, **props) -> str:
     return f'{{"type":"Feature","id":{i},"properties":{p},"geometry":{geom_json}}}'
 
 
+def _minus_parts(g, parts: list):
+    """外框扣掉分棟。OSM 外框偶爾自己打結，直接相減會丟例外、整個畫面都載不出來，所以先修正幾何。"""
+    import shapely
+
+    return shapely.difference(shapely.make_valid(g), shapely.union_all(shapely.make_valid(parts)))
+
+
 def _ring_json(ring: list) -> str:
     """模型外框（一圈，或有中庭時 [外圈, 中庭…]）→ Polygon 字串；座標取 7 位小數（約 1 公分），回傳量小很多。"""
     rings = ring if isinstance(ring[0][0], list) else [ring]
@@ -911,7 +918,7 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
                                            h=round(z1, 2), base=round(z0, 2), ht=total, name=name, src="model"))
             continue
         if parts.get(u):
-            g = shapely.difference(g, shapely.union_all([p[4] for p in parts[u]]))
+            g = _minus_parts(g, [p[4] for p in parts[u]])
             if g.is_empty or g.area == 0:
                 continue
             if low := podium_under_parts(h, parts[u]):

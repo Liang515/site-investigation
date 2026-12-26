@@ -807,3 +807,15 @@ def test_api_buildings_same_result_at_view_edge(monkeypatch):
     finally:
         server._has_table.cache_clear()
         server._has_column.cache_clear()
+
+
+def test_broken_part_outline_does_not_fail_the_whole_view():
+    """分棟外框自己打結（OSM 常見）時照樣扣得掉，不能讓整個畫面的建物都載入失敗。"""
+    import shapely
+
+    from app.server import _minus_parts
+
+    whole = shapely.box(0, 0, 10, 10)
+    bowtie = shapely.Polygon([(1, 1), (5, 5), (5, 1), (1, 5)])
+    left = _minus_parts(whole, [bowtie, shapely.box(6, 6, 8, 8)])
+    assert left.is_valid and left.area == 100 - 8 - 4
