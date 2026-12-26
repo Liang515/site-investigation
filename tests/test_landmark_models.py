@@ -7,7 +7,7 @@ from sitefloor.landmark_models import china_steel_hq, pagoda, tiers
 from sitefloor.landmark_models_more import MODELS as THIRD
 from sitefloor.landmark_models_more import Site, blocks
 from sitefloor.landmark_roofs import PITCHED as ROOFS
-from sitefloor.landmark_roofs import flat, pitched, with_courts
+from sitefloor.landmark_roofs import flat, grandstand, pitched, with_courts
 from sitefloor.shapes import _meters, bowl
 
 FLAT = {uid for uid, make in ROOFS.items() if make is flat}
@@ -88,3 +88,11 @@ def test_courtyard_stays_open_under_pitched_roof():
     centre = SITE.centroid
     assert len(segs) > 1
     assert not any(shapely.Polygon(rings[0], rings[1:]).contains(centre) for rings, *_ in segs)
+
+
+def test_stands_slope_down_when_the_field_is_already_cut_out():
+    """外框已挖掉場內空地：看台仍要由外往內降低，內圈不能和外圈一樣高。"""
+    field = shapely.box(121.5002, 25.0002, 121.5006, 25.0003)
+    segs = grandstand(14, 6)(SITE.difference(field))
+    assert [round(z1, 1) for *_, z1 in segs] == [14, 9.3, 4.7]
+    assert not any(shapely.Polygon(r[0], r[1:]).contains(SITE.centroid) for r, *_ in segs)
