@@ -220,13 +220,17 @@ def test_神像與孤棚不是一整塊():
 def test_立在廠房裡的煙囪不會被當成重複外框():
     import shapely
 
-    from sitefloor.landmark_roofs import STANDING
     from sitefloor.render import resolve_overlaps
 
-    plant, stack = _rect(60, 40), _rect(6, 6)
-    uid = next(iter(STANDING))
-    osm = [("osm:plant", 4, None, None, plant), (uid, None, None, None, shapely.MultiPolygon([stack]))]
+    plant, uid = _rect(60, 40), "osm:stack"
+    osm = [("osm:plant", 4, None, None, plant), (uid, None, None, None, shapely.MultiPolygon([_rect(6, 6)]))]
     assert 1 in resolve_overlaps(osm, [], set(), set(), "tp")[1]  # 一般樓層未知的小外框照舊不畫
-    assert 1 not in resolve_overlaps(osm, [], set(STANDING), set(), "tp")[1]
-    block = [("osm:yard", None, None, None, plant), osm[1]]
-    assert 1 not in resolve_overlaps(block, [], set(STANDING), set(), "tp")[1]
+    assert 1 not in resolve_overlaps(osm, [], set(), set(), "tp", standing={uid})[1]
+    yard = [("osm:yard", None, None, None, plant), osm[1]]
+    assert 1 not in resolve_overlaps(yard, [], set(), set(), "tp", standing={uid})[1]
+    # 臺北建照外框取代廠房時，煙囪照畫
+    city, drop = resolve_overlaps(osm, [("tp:1", 9, "tp", plant)], set(), set(), "tp", standing={uid})
+    assert [c[0] for c in city] == ["tp:1"] and drop == {0}
+    # 煙囪沒有樓層，不能反過來拿掉有樓層的市府外框
+    city, drop = resolve_overlaps([(uid, None, None, None, plant)], [("tc:1", 5, "臺中市建物圖", plant)], set(), set(), "tp", standing={uid})
+    assert [c[0] for c in city] == ["tc:1"] and not drop

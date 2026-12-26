@@ -246,3 +246,16 @@ def test_model_floors_used_by_lookup_and_audit():
     row = {"tier": 1, "floors": None}
     assert not check(row | {"uid": uid}, dt.date(2026, 12, 25), None)
     assert check(row | {"uid": "osm:other"}, dt.date(2026, 12, 25), None)[0][0] == "floors_unknown"
+
+
+def test_廠房裡的煙囪不算重疊(monkeypatch):
+    import duckdb
+
+    con = duckdb.connect()
+    con.execute("CREATE TABLE osm_buildings (uid VARCHAR, curated_floors INT, trade_floors INT, permit_floors INT, levels INT, height DOUBLE, name VARCHAR, wkb BLOB)")
+    con.execute("CREATE TABLE buildings (uid VARCHAR, floors_above INT, source VARCHAR, wkb BLOB)")
+    con.execute("CREATE TABLE osm_parts (uid VARCHAR, parent_uid VARCHAR)")
+    for uid, floors, w in (("osm:plant", 4, 60), ("osm:stack", None, 6)):
+        con.execute("INSERT INTO osm_buildings VALUES (?, NULL, NULL, NULL, ?, NULL, NULL, ?)", [uid, floors, shapely.to_wkb(_sq(0, 0, w))])
+    monkeypatch.setattr(audit, "STANDING", {"osm:stack"})
+    assert audit.overlaps(con, {"osm:plant", "osm:stack"}) == {}

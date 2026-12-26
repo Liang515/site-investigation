@@ -120,12 +120,13 @@ def inner_tower(g):
 
 def resolve_overlaps(osm: list[tuple], city_rows: list[tuple], modeled: set[str], trusted: set[str],
                      tp_source: str, osm_only: set[str] = frozenset(),
-                     confirmed: set[str] = frozenset()) -> tuple[list[tuple], set[int]]:
+                     confirmed: set[str] = frozenset(), standing: set[str] = frozenset()) -> tuple[list[tuple], set[int]]:
     """OSM 建物與市府外框重疊時決定畫哪個（地圖與 audit.py 共用）。
     osm：[(uid, floors, height, name, geom)]；city_rows：[(uid, floors, source, geom)]；
     modeled：有立體模型的 OSM uid；trusted：人工校正或有模型、一定要畫的 OSM uid；tp_source：臺北建照套繪圖的來源字首；
     osm_only：樓層只有 OSM 標註（棟內門牌沒有實價、使照）的 OSM uid；
     confirmed：棟內實價與使用執照樓層一致的 OSM uid（兩項獨立官方來源相符時優先於可能誤植樓層的建照外框）。
+    standing：立在別棟外框裡的獨立構造（煙囪等）：一定照畫，也不參與「哪個外框才對」的判斷。
     回傳 (要畫的市府外框 [(uid, floors, geom)], 不畫的 OSM 索引)。
     - 臺中建物圖（對實價 53%）不如 OSM（70%）→ 畫 OSM。
     - 臺北建照套繪圖（96%）比 OSM（64%）準 → 只有 OSM 最高樓層和建照一致（或框內有 confirmed 建物）、
@@ -137,7 +138,7 @@ def resolve_overlaps(osm: list[tuple], city_rows: list[tuple], modeled: set[str]
     drop_osm: set[int] = set()
     # 只有「知道樓層」的 OSM 建物能取代市府外框；樓層未知的（灰色）不能蓋掉有樓層的臺中／臺北外框。
     # 有立體模型的也算知道樓層
-    known = [i for i, o in enumerate(osm) if o[1] is not None or o[0] in modeled]
+    known = [i for i, o in enumerate(osm) if (o[1] is not None or o[0] in modeled) and o[0] not in standing]
     tree = shapely.STRtree([osm[i][4] for i in known]) if known else None
     for u, f, src, g in city_rows:
         if g is None or g.is_empty:
@@ -174,7 +175,7 @@ def resolve_overlaps(osm: list[tuple], city_rows: list[tuple], modeled: set[str]
         city.append((u, f, g))
     # 樓層未知的 OSM 建物若大半被要畫的市府外框蓋住，不畫（市府外框有樓層）。
     # 用所有重疊外框的面積合計：一個 OSM 大外框常蓋住好幾個建物圖小外框
-    unknown = [i for i, o in enumerate(osm) if o[1] is None and o[0] not in modeled]
+    unknown = [i for i, o in enumerate(osm) if o[1] is None and o[0] not in modeled and o[0] not in standing]
     # 也不畫大半落在有樓層 OSM 建物裡的（OSM 重複畫的外框、大樓裡另外畫的小構造）
     shown = [k for k in known if k not in drop_osm]
     if unknown and shown:
@@ -191,7 +192,7 @@ def resolve_overlaps(osm: list[tuple], city_rows: list[tuple], modeled: set[str]
             if g.area and sum(_inter_area(g, city[int(j)][2])
                               for j in ctree.query(g, predicate="intersects")) / g.area >= 0.5:
                 drop_osm.add(i)
-    city = _drop_nested(osm, city, drop_osm, modeled | trusted)
+    city = _drop_nested(osm, city, drop_osm, modeled | trusted | standing)
     return city, drop_osm
 
 

@@ -178,8 +178,8 @@ def overlaps(con, targets: set[str]) -> dict[str, str]:
     levels = {osm_rows[i][0]: osm_rows[i][8] for i in near_o if osm_rows[i][8] is not None}
     osm = with_podium_floors(osm, podiums(osm, levels, trusted | part_parents(con)))
     city, drop = resolve_overlaps(osm, [(city_rows[i][0], city_rows[i][1], city_rows[i][2], cg[i]) for i in near_c],
-                                  set(MODELS) | STANDING, trusted, TP_PERMIT_SOURCE, osm_only, confirmed)
-    drawn = [(u, f, g) for k, (u, f, _, _, g) in enumerate(osm) if k not in drop and u not in MODELS] + \
+                                  set(MODELS), trusted, TP_PERMIT_SOURCE, osm_only, confirmed, STANDING)
+    drawn = [(u, f, g) for k, (u, f, _, _, g) in enumerate(osm) if k not in drop and u not in MODELS and u not in STANDING] + \
             [(u, f, g) for u, f, g in city]
     tree = shapely.STRtree([g for _, _, g in drawn])
     out: dict[str, str] = {}
