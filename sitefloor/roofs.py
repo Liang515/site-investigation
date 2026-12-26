@@ -7,7 +7,7 @@
 import math
 import re
 
-from sitefloor.models import _local, _meters, _rect
+from sitefloor.shapes import _local, _meters, _octagon, _rect, frame
 
 FLOOR_M = 3.2
 MAX_SEGS = 6
@@ -42,15 +42,6 @@ def roof_kind(name, building, amenity, religion, roof_shape, man_made=None) -> s
     return None
 
 
-def _frame(poly):
-    """外框的最小外接長方形：中心、長、寬、長邊方向（度，正東逆時針）。"""
-    p = list(poly.minimum_rotated_rectangle.exterior.coords)
-    (l1, a1), (l2, a2) = [(math.dist(p[i], p[i + 1]), math.degrees(math.atan2(p[i + 1][1] - p[i][1], p[i + 1][0] - p[i][0])))
-                          for i in (0, 1)]
-    c = ((p[0][0] + p[2][0]) / 2, (p[0][1] + p[2][1]) / 2)
-    return (c, l1, l2, a1) if l1 >= l2 else (c, l2, l1, a2)
-
-
 def _profile(kind: str, n: int) -> list[tuple[float, float, float]]:
     """屋頂由下往上 n 段：（底部比例, 頂部比例, 內縮比例 0–1）。"""
     if kind in ("round", "dome"):  # 圓弧：等高切段，寬度＝弧線
@@ -65,7 +56,7 @@ def roof_segments(g, kind: str, floors=None, height=None) -> list[tuple[list, fl
     poly = max(getattr(m, "geoms", [m]), key=lambda p: p.area)
     if poly.area <= 0 or not poly.is_valid:
         return None
-    c, length, width, deg = _frame(poly)
+    c, length, width, deg = frame(poly)
     if kind == "lighthouse":
         return _lighthouse(g, min(width, 9), height)
     if width < MIN_SIDE or poly.area > MAX_AREA.get(kind, 6000) or (kind != "dome" and poly.interiors):
@@ -121,8 +112,6 @@ def roof_segments(g, kind: str, floors=None, height=None) -> list[tuple[list, fl
 
 def _lighthouse(g, width: float, height) -> list[tuple[list, float, float]]:
     """燈塔：八角塔身往上收，外突的看臺與燈室。沒標高度時用 14 m。"""
-    from sitefloor.models import _octagon
-
     h, w = float(height or 14), max(width, 3.0)
     c = g.centroid
     tiers = [(0, 0.42, 1), (0.42, 0.8, 0.8), (0.8, 0.84, 1.05), (0.84, 0.95, 0.5), (0.95, 1, 0.25)]

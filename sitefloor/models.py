@@ -8,22 +8,19 @@
 """
 
 import itertools
-import math
 
-M_PER_DEG_LAT = 110_574
-
-
-def _square(lon: float, lat: float, w: float) -> list[list[float]]:
-    """以 (lon, lat) 為中心、邊長 w 公尺、正南北向的正方形外框。"""
-    dx = w / 2 / (111_320 * math.cos(math.radians(lat)))
-    dy = w / 2 / M_PER_DEG_LAT
-    return [[lon - dx, lat - dy], [lon + dx, lat - dy], [lon + dx, lat + dy], [lon - dx, lat + dy], [lon - dx, lat - dy]]
-
-
-def _taper(z0: float, z1: float, w0: float, w1: float, n: int) -> list[tuple[float, float, float]]:
-    """z0→z1 之間寬度由 w0 漸變到 w1，切成 n 段方塊（每段取該段中間的寬度）。"""
-    step = (z1 - z0) / n
-    return [(z0 + i * step, z0 + (i + 1) * step, w0 + (w1 - w0) * (i + 0.5) / n) for i in range(n)]
+from sitefloor.landmark_models import MODELS as MORE_MODELS
+from sitefloor.shapes import (
+    _coords,
+    _local,
+    _meters,
+    _octagon,
+    _rect,
+    _square,
+    _taper,
+    dome_roof,
+    gym_roof,
+)
 
 
 def taipei101(_g=None) -> list[tuple[list[list[float]], float, float]]:
@@ -40,25 +37,6 @@ def taipei101(_g=None) -> list[tuple[list[list[float]], float, float]]:
     segs += [(387, 408, 34), (408, 430, 27), (430, 449, 20)]
     segs += _taper(449, 508, 6, 2, 3)
     return [(_square(lon, lat, w), z0, z1) for z0, z1, w in segs]
-
-
-def _local(lon: float, lat: float, deg: float, pts: list[tuple[float, float]]) -> list[list[float]]:
-    """園區座標（公尺；u 沿著中軸往東、v 往北，中軸從正東逆時針轉 deg 度）→ 經緯度外框（頭尾相接）。"""
-    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
-    kx = 111_320 * math.cos(math.radians(lat))
-    ring = [[lon + (u * c - v * s) / kx, lat + (u * s + v * c) / M_PER_DEG_LAT] for u, v in pts]
-    return ring + [ring[0]]
-
-
-def _rect(l: float, w: float, du: float = 0) -> list[tuple[float, float]]:
-    """沿中軸長 l、橫向寬 w 的長方形，中心往中軸方向移 du 公尺。"""
-    return [(du - l / 2, -w / 2), (du + l / 2, -w / 2), (du + l / 2, w / 2), (du - l / 2, w / 2)]
-
-
-def _octagon(w: float, du: float = 0) -> list[tuple[float, float]]:
-    """對邊距離 w 的正八邊形，四個邊正對中軸與橫向。"""
-    r = w / 2 / math.cos(math.pi / 8)
-    return [(du + r * math.cos(math.pi / 8 + i * math.pi / 4), r * math.sin(math.pi / 8 + i * math.pi / 4)) for i in range(8)]
 
 
 # 中正紀念堂園區的中軸（自由廣場門 → 紀念堂）：三棟的 OSM 外框都是從正東轉 -28.5 度
@@ -122,38 +100,6 @@ def presidential_office(_g=None) -> list[tuple[list, float, float]]:
     return segs
 
 
-def _meters(g):
-    """經緯度外框 → 以外框中心為原點的公尺座標（回傳外框與反轉換）。"""
-    import shapely
-
-    c = g.centroid
-    kx, ky = 111_320 * math.cos(math.radians(c.y)), M_PER_DEG_LAT
-    fwd = shapely.transform(g, lambda a: (a - [c.x, c.y]) * [kx, ky])
-    return fwd, lambda m: shapely.transform(m, lambda a: a / [kx, ky] + [c.x, c.y])
-
-
-def _coords(g) -> list:
-    """shapely 面 → 模型外框（[外圈, 洞…]；多塊時取最大塊）。"""
-    import shapely
-
-    if g.geom_type == "MultiPolygon":
-        g = max(g.geoms, key=lambda p: p.area)
-    g = shapely.geometry.polygon.orient(g, 1.0)  # 外圈逆時針、洞順時針（MapLibre 依繞行方向認洞）
-    return [[list(p) for p in g.exterior.coords]] + [[list(p) for p in r.coords] for r in g.interiors]
-
-
-def gym_roof(g, wall: float, top: float, inset: float, n: int = 5) -> list[tuple[list, float, float]]:
-    """外框當牆身到 wall 公尺，屋頂分 n 段往內收 inset 公尺，收到 top（體育館的拱形屋頂）。"""
-    m, back = _meters(g)
-    segs = [(_coords(g), 0, wall)]
-    for i in range(n):
-        shrunk = m.buffer(-inset * (i + 1) / n, join_style="mitre")
-        if shrunk.is_empty:
-            break
-        segs.append((_coords(back(shrunk)), wall + (top - wall) * i / n, wall + (top - wall) * (i + 1) / n))
-    return segs
-
-
 def xinzhuang_gym(g) -> list[tuple[list, float, float]]:
     """新莊體育館（2002）：使照 91莊使字第00124號 地上 3 層、地下 2 層、建物高度 30.55 m。
     牆身到 16 m，屋頂往內收到 30.55 m。"""
@@ -181,37 +127,6 @@ def stadium_stands(g, top: float, n: int = 3) -> list[tuple[list, float, float]]
 def xinzhuang_baseball_stands(g) -> list[tuple[list, float, float]]:
     """新莊棒球場看台（1997 啟用；2014 年使照 103莊使字第00469號 建物高度 13.94 m）：環形看台分三圈升高到 14 m。"""
     return stadium_stands(g, 14)
-
-
-def tower_crown(g, body_top: float, roof: float, inset: float, n: int, spire_top: float | None = None,
-                spire_w: float = 4) -> list[tuple[list, float, float]]:
-    """依 OSM 外框的塔樓：外框到 body_top 公尺，頂部分 n 段往內收 inset 公尺到 roof，中央尖塔到 spire_top。"""
-    m, back = _meters(g)
-    segs = [(_coords(g), 0, body_top)]
-    for i in range(n):
-        shrunk = m.buffer(-inset * (i + 1) / n, join_style="mitre")
-        if shrunk.is_empty:
-            break
-        segs.append((_coords(back(shrunk)), body_top + (roof - body_top) * i / n,
-                     body_top + (roof - body_top) * (i + 1) / n))
-    if spire_top:
-        c = g.centroid
-        segs.append((_square(c.x, c.y, spire_w), roof, spire_top))
-    return segs
-
-
-def podium_tower(g, podium: float, inset: float, body_top: float, roof: float, crown_inset: float,
-                 n: int = 3) -> list[tuple[list, float, float]]:
-    """裙樓＋塔樓：外框是整個基地，裙樓到 podium 公尺；塔樓為外框往內收 inset 公尺（位置取基地中央），
-    到 body_top 後分 n 段再往內收 crown_inset 到 roof。"""
-    m, back = _meters(g)
-    tower = m.buffer(-inset, join_style="mitre")
-    segs = [(_coords(g), 0, podium)]
-    if tower.is_empty:
-        return segs
-    for ring, z0, z1 in tower_crown(back(tower), body_top, roof, crown_inset, n):
-        segs.append((ring, z0 if z0 else podium, z1))
-    return segs
 
 
 def nanshan_plaza(g) -> list[tuple[list, float, float]]:
@@ -292,31 +207,9 @@ def nanshan_plaza(g) -> list[tuple[list, float, float]]:
     return segs
 
 
-def cathay_landmark(g) -> list[tuple[list, float, float]]:
-    """國泰置地廣場（2015）：地上 46 層、高 212 m，B1–4F 裙樓（維基百科）。
-    OSM 只有整個基地的外框，塔樓位置取基地中央（近似）。"""
-    return podium_tower(g, 24, 20, 200, 212, 4)
-
-
 def fubon_a25_podium(g) -> list[tuple[list, float, float]]:
     """富邦A25 園區塔樓旁的裙樓（宴會廳等），高度近似 20 m；使照 54 層是整個園區的最高樓層。"""
     return [(_coords(g), 0, 20)]
-
-
-def dome_roof(g, wall: float, top: float, inset: float, n: int = 7) -> list[tuple[list, float, float]]:
-    """外框當牆身到 wall 公尺，上方以橢圓弧線分 n 段往內收 inset 公尺到 top（巨蛋圓頂）。"""
-    m, back = _meters(g)
-    segs = [(_coords(g), 0, wall)]
-    for i in range(n):
-        t0, t1 = i / n, (i + 1) / n
-        z0 = wall + (top - wall) * math.sin(t0 * math.pi / 2)
-        z1 = wall + (top - wall) * math.sin(t1 * math.pi / 2)
-        shrink = inset * (1 - math.cos((t0 + t1) / 2 * math.pi / 2))
-        shrunk = m.buffer(-shrink, join_style="mitre") if shrink > 0 else m
-        if shrunk.is_empty:
-            break
-        segs.append((_coords(back(shrunk)), z0, z1))
-    return segs
 
 
 def taipei_dome(g) -> list[tuple[list, float, float]]:
@@ -590,8 +483,9 @@ MODEL_FLOORS = {
     "osm:1070574383": 9,   # 屏東榮民總醫院醫療大樓（https://news.ltn.com.tw/news/life/breakingnews/3742591）
 }
 
-# OSM 建物 uid → 模型
+# OSM 建物 uid → 模型（第二批在 landmark_models.py）
 MODELS = {
+    **MORE_MODELS,
     "osm:1159328965": taipei101,
     "osm:1052759757": cks_hall,
     "osm:1052759776": national_theater,
@@ -599,7 +493,6 @@ MODELS = {
     "osm:r206817": presidential_office,
     "osm:204711206": shin_kong_tower,
     "osm:383731054": nanshan_plaza,
-    "osm:378443967": cathay_landmark,
     "osm:1010525370": fubon_a25,
     "osm:1131522119": fubon_a25_podium,
     "osm:383731055": tao_zhu_yin_yuan,

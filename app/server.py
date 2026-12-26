@@ -904,9 +904,11 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
                                        h=top, base=base, name=name, src="osm_part"))
         if u in MODELS:
             mf = f if f is not None else MODEL_FLOORS.get(u)
-            for ring, z0, z1 in MODELS[u](g):
+            segs = MODELS[u](g)
+            total = max((z1 for *_, z1 in segs), default=None) if mf is None else None  # 樓層未知：整棟依總高上同一色
+            for ring, z0, z1 in segs:
                 feats.append(_feature_json(len(feats), _ring_json(ring), uid=u, floors=mf,
-                                           h=z1, base=z0, name=name, src="model"))
+                                           h=round(z1, 2), base=round(z0, 2), ht=total, name=name, src="model"))
             continue
         if parts.get(u):
             g = shapely.difference(g, shapely.union_all([p[4] for p in parts[u]]))
@@ -1296,7 +1298,7 @@ def _osm_building(uid: str, risk: bool = True) -> dict:
            else "地標資料" if levels is None and u in MODEL_FLOORS else "人工補畫外框" if u.startswith("cur:") else "OpenStreetMap")
     known_floors = next((x for x in (cf, tf, pf, levels, MODEL_FLOORS.get(u)) if x is not None), None)
     note = ([] if known_floors is not None
-            else ["沒有公開的樓層資料（地圖依外型畫出實際高度）"] if u in MODELS
+            else ["沒有公開的樓層資料（地圖依外型畫，分段高度為近似值）"] if u in MODELS
             else ["OSM 有這棟的外框，但沒有樓層資料（地圖畫成灰色）"])
     if name:
         note.append(name)
