@@ -16,7 +16,8 @@ SITE = shapely.box(121.5, 25.0, 121.5008, 25.0005)  # 約 81×55 m
 @pytest.mark.parametrize("uid", MODELS)
 def test_models_are_drawable_and_light(uid):
     segs = MODELS[uid](SITE)
-    assert 2 <= len(segs) <= 30 and min(z0 for _, z0, _ in segs) == 0
+    assert len(segs) <= 30 and min(z0 for _, z0, _ in segs) == 0
+    assert len(segs) >= 2 or sum(len(r) for r in segs[0][0]) > 5  # 不是單純的方塊：分段，或挖了天井
     for rings, z0, z1 in segs:
         assert z0 < z1
         assert all(r[0] == r[-1] and len(r) >= 4 for r in rings)  # 封閉的一圈
