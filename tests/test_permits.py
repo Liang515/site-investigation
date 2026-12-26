@@ -160,3 +160,31 @@ def test_weak_adds_only_unreliable_estimates():
     assert not needs_permit(4, near, "低", weak=False)
     assert needs_permit(4, near, "低", weak=True) and needs_permit(4, "推估：同路門牌", "低", weak=True)
     assert not needs_permit(4, near, "中", weak=True) and not needs_permit(4, lane, "低", weak=True)
+
+
+def test_lane_adds_same_lane_estimates():
+    from sitefloor.permit_api import needs_permit
+    near, lane = "推估：附近 100 公尺實價", "推估：同巷鄰近門牌"
+    assert needs_permit(4, lane, "中", weak=False, lane=True) and not needs_permit(4, lane, "中", weak=True)
+    assert not needs_permit(4, near, "低", weak=False, lane=True)
+    assert not needs_permit(4, "推估：同點位門牌", "高", weak=True, lane=True)
+
+
+def test_doors_skip_permits_whose_top_floor_is_small(tmp_path, monkeypatch):
+    """一張使照涵蓋很多棟、只有少數棟到最高層：一般門牌不採用；地標照舊。"""
+    import json
+
+    from sitefloor import permit_api
+    monkeypatch.setattr(permit_api, "outlines", dict)
+
+    def rows(top, prefix="", *, landmarks=False):
+        floors = [{"樓層別": f"{prefix}地上00{i}層", "樓層面積": f"{a}㎡"} for i, a in ((1, 4000), (2, 4200), (3, 4200), (4, top))]
+        x = {"建造類別": "新建", "核發執照字號": "甲", "構造別": "", "地上層數": "4層", "地下層數": "", "建築面積": "", "發照日期": "",
+             "竣工日期": "", "建築物用途": "", "門牌": [{"路街段巷弄": "中正路", "號": "16號"}], "樓層概要": floors}
+        (tmp_path / "基隆市.jsonl").write_text(json.dumps({"key": ["中正區", "中正路16號"], "data": [x]}, ensure_ascii=False))
+        return permit_api.build(tmp_path, tmp_path / "o.csv", landmarks=landmarks)
+
+    assert rows(126) == 0 and rows(126, "A棟") == 0
+    assert rows(3000) == 1 and rows(3000, "A棟") == 1
+    assert rows(126, landmarks=True) == 1
+    assert permit_api.top_share({"地上層數": "4層", "樓層概要": None}) is None

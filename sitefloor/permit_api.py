@@ -9,8 +9,9 @@
 抽樣有實價的門牌：基隆查到的 186 個有 164 個相符（2026-12-26），宜蘭、南投 83 個有 75 個相符（2026-12-25）。
 
 用法：uv run python -m sitefloor.permit_api [--build-only]
-      uv run python -m sitefloor.permit_api --doors 基隆市 [--weak] [--build-only]
+      uv run python -m sitefloor.permit_api --doors 基隆市 [--weak] [--lane] [--build-only]
       --weak：連樓層只靠不可靠推估（WEAK）的門牌也查
+      --lane：連樓層靠同巷鄰近門牌推估（LANE）的也查
 """
 
 import csv
@@ -31,6 +32,10 @@ DOOR_RAW = Path("data/raw/permits/door_api")
 DOOR_OUT = Path("curated/door_permits.csv")
 # 不可靠的推估：基隆隨機抽查，附近實價（信心低）和使照相符 4／18、同路 0／2；其他推估 67／86，不值得查（2026-12-25）
 WEAK = ("推估：附近", "推估：同路")
+LANE = "推估：同巷"  # 同一次抽查和使照相符 31／47
+# 一張使照常涵蓋整個社區，樓層寫最高的那棟：最高層不到最大層一半的，多數門牌沒有那麼高，一般門牌不採用。
+# 基隆對實價：有一張 108 棟寫 4 層、第 4 層只占 3%，抽到的 38 個門牌實價都是 3 層（2026-12-26）
+MIN_TOP_SHARE = 0.5
 MAX_ERRORS = 25  # 連續失敗這麼多次就停（對方停機或擋連線），之後可接續
 HOSTS = {
     "臺中市": "mcgbm.taichung.gov.tw", "桃園市": "building.tycg.gov.tw", "基隆市": "master.klcg.gov.tw",
@@ -79,6 +84,16 @@ def pick(base: str, permits: list[dict]) -> dict | None:
     if len({_num(x["地上層數"]) for x in hit}) != 1:
         return None
     return max(hit, key=lambda x: permit_year(x) or 0)
+
+
+def top_share(x: dict) -> float | None:
+    """最高層面積 ÷ 地上最大一層的面積（逐層面積常分棟列，同一層的加總）；沒有逐層面積回 None。"""
+    area: dict[int, float] = defaultdict(float)
+    for f in x.get("樓層概要") or []:
+        if m := re.search(r"地上0*(\d+)層", f.get("樓層別") or ""):
+            area[int(m[1])] += _num(f.get("樓層面積"))
+    top = area.get(int(_num(x.get("地上層數"))))
+    return top / max(area.values()) if top is not None and max(area.values()) > 0 else None
 
 
 def usable(floors: int, bldg_area: float, name: str | None, levels, outline: float | None) -> bool:
@@ -133,15 +148,16 @@ def fetch(county: str, doors: list[tuple[str, str]], raw: Path = RAW) -> str:
     return f"  {county}：新查 {n:,}、失敗 {err:,}、還沒查 {left:,}"
 
 
-def needs_permit(floors, source, confidence, *, weak: bool) -> bool:
-    """要不要查使照：完全沒有樓層的；weak 時加上只有不可靠推估的。"""
+def needs_permit(floors, source, confidence, *, weak: bool, lane: bool = False) -> bool:
+    """要不要查使照：完全沒有樓層的；weak 時加上只有不可靠推估的；lane 時加上靠同巷門牌推估的。"""
     if floors is None or math.isnan(floors):
         return True
-    return weak and confidence == "低" and str(source).startswith(WEAK)
+    source = str(source)
+    return (lane and source.startswith(LANE)) or (weak and confidence == "低" and source.startswith(WEAK))
 
 
-def missing_doors(county: str, *, weak: bool = False) -> list[tuple[str, str]]:
-    """查地址查不到樓層的門牌（要有路名；只寫「6號」的查不到）；weak：加上只有不可靠推估的。"""
+def missing_doors(county: str, *, weak: bool = False, lane: bool = False) -> list[tuple[str, str]]:
+    """查地址查不到樓層的門牌（要有路名；只寫「6號」的查不到）；weak、lane：見 needs_permit。"""
     from sitefloor.db import connect
     from sitefloor.lookup import lookup_many
 
@@ -156,7 +172,8 @@ def missing_doors(county: str, *, weak: bool = False) -> list[tuple[str, str]]:
     for i in range(0, len(rows), 5000):
         part = rows[i:i + 5000]
         r = lookup_many(con, [f"{county}{t}{b}" for t, b in part])
-        out += [d for d, *x in zip(part, r.floors_above, r.source, r.confidence, strict=True) if needs_permit(*x, weak=weak)]
+        out += [d for d, *x in zip(part, r.floors_above, r.source, r.confidence, strict=True)
+                if needs_permit(*x, weak=weak, lane=lane)]
     con.close()
     return out
 
@@ -190,7 +207,8 @@ def write_table(out: Path, rows: list[tuple]) -> int:
 
 def build(raw: Path = RAW, out: Path = OUT, *, landmarks: bool = True) -> int:
     """原始回應 → 精簡表。地標另外排除看起來是別棟的（usable）；landmarks=False（一般門牌）時，
-    只有剛好位在地標裡的門牌要排除，其他的抽樣驗證過，不用；1 層的可能是附屬建物，可核對的實價太少，也不採用。"""
+    只有剛好位在地標裡的門牌要排除，其他的抽樣驗證過，不用；1 層的可能是附屬建物，可核對的實價太少，也不採用；
+    最高層面積太小的（MIN_TOP_SHARE）也不採用。"""
     rows, where = [], outlines()
     named: dict[str, set[int]] = defaultdict(set)  # 有名稱的建物 → 棟內門牌查到的樓層
     for path in sorted(raw.glob("*.jsonl")):
@@ -199,6 +217,8 @@ def build(raw: Path = RAW, out: Path = OUT, *, landmarks: bool = True) -> int:
             x, key = pick(r["key"][1], r["data"]), (path.stem, *r["key"])
             *about, landmark, uid = where.get(key, (None, None, None, False, None))
             floors = int(_num(x["地上層數"])) if x else 0
+            if not landmarks and x and (share := top_share(x)) is not None and share < MIN_TOP_SHARE:
+                continue
             if floors > 1 and (not (landmarks or landmark) or usable(floors, _num(x["建築面積"]), *about)):
                 rows.append((uid if about[0] else None, table_row(*key, x)))
                 if about[0]:
@@ -215,7 +235,7 @@ def main() -> None:
             sys.exit(f"--doors 後面要寫縣市，可用：{'、'.join(HOSTS)}")
         if "--build-only" not in sys.argv:
             DOOR_RAW.mkdir(parents=True, exist_ok=True)
-            doors = missing_doors(county, weak="--weak" in sys.argv)
+            doors = missing_doors(county, weak="--weak" in sys.argv, lane="--lane" in sys.argv)
             print(f"  {county}：要查的門牌 {len(doors):,}", flush=True)
             print(fetch(county, doors, DOOR_RAW), flush=True)
         print(f"  {DOOR_OUT}：{build(DOOR_RAW, DOOR_OUT, landmarks=False):,} 個門牌")
