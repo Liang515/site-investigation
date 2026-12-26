@@ -234,3 +234,7 @@ def test_立在廠房裡的煙囪不會被當成重複外框():
     # 煙囪沒有樓層，不能反過來拿掉有樓層的市府外框
     city, drop = resolve_overlaps([(uid, None, None, None, plant)], [("tc:1", 5, "臺中市建物圖", plant)], set(), set(), "tp", standing={uid})
     assert [c[0] for c in city] == ["tc:1"] and not drop
+    # 樓層都未知、或煙囪標了一層時也一樣
+    for mine, theirs in ((None, None), (1, 2)):
+        city, drop = resolve_overlaps([(uid, mine, None, None, plant)], [("tc:1", theirs, "臺中市建物圖", plant)], set(), set(), "tp", standing={uid})
+        assert [c[0] for c in city] == ["tc:1"] and not drop

@@ -192,7 +192,7 @@ def resolve_overlaps(osm: list[tuple], city_rows: list[tuple], modeled: set[str]
             if g.area and sum(_inter_area(g, city[int(j)][2])
                               for j in ctree.query(g, predicate="intersects")) / g.area >= 0.5:
                 drop_osm.add(i)
-    city = _drop_nested(osm, city, drop_osm, modeled | trusted | standing)
+    city = _drop_nested(osm, city, drop_osm, modeled | trusted, standing)
     return city, drop_osm
 
 
@@ -201,14 +201,15 @@ def _same_iou(a, b) -> bool:
     return inter > 0 and inter / (a.area + b.area - inter) >= SAME_IOU
 
 
-def _drop_nested(osm: list[tuple], city: list[tuple], drop_osm: set[int], keep: set[str]) -> list[tuple]:
+def _drop_nested(osm: list[tuple], city: list[tuple], drop_osm: set[int], keep: set[str],
+                 standing: set[str] = frozenset()) -> list[tuple]:
     """同一棟畫了兩次（地圖上一大一小的內外圈）：小外框有 NESTED_SHARE 以上落在要畫的大外框裡就不畫，
     會直接加進 drop_osm、回傳拿掉後的市府外框。例外照畫：比大外框高出 TOWER_MARGIN 層以上的（裙樓上的塔樓）、
     大外框樓層未知而小的知道（樓層資訊只在小的上）、人工校正或有手工模型的（keep）。
     位置偏移、只疊到一部分的同一棟（SAME_IOU）：樓層未知的不畫；樓層差一層內的只畫大的；差更多的分不出哪個對，照畫。"""
     import shapely
 
-    drawn = [("osm", i, o[0], o[1], o[4]) for i, o in enumerate(osm) if i not in drop_osm] + \
+    drawn = [("osm", i, o[0], o[1], o[4]) for i, o in enumerate(osm) if i not in drop_osm and o[0] not in standing] + \
             [("city", i, c[0], c[1], c[2]) for i, c in enumerate(city)]
     drawn = [d for d in drawn if d[4] is not None and not d[4].is_empty and d[4].area]
     if len(drawn) < 2:
