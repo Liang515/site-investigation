@@ -58,6 +58,7 @@ from sitefloor.render import (
     resolve_overlaps,
     with_podium_floors,
 )
+from sitefloor.roofs import roof_segments
 from sitefloor.suggest import Suggester, split_base
 
 STATIC = Path(__file__).parent / "static"
@@ -745,6 +746,13 @@ def _feature_json(i: int, geom_json: str, **props) -> str:
     return f'{{"type":"Feature","id":{i},"properties":{p},"geometry":{geom_json}}}'
 
 
+def _ring_json(ring: list) -> str:
+    """模型外框（一圈，或有中庭時 [外圈, 中庭…]）→ Polygon 字串；座標取 7 位小數（約 1 公分），回傳量小很多。"""
+    rings = ring if isinstance(ring[0][0], list) else [ring]
+    return json.dumps({"type": "Polygon", "coordinates": [[[round(x, 7), round(y, 7)] for x, y in r] for r in rings]},
+                      separators=(",", ":"))
+
+
 def _fc_response(feats: list[str], truncated: bool) -> Response:
     body = f'{{"type":"FeatureCollection","features":[{",".join(feats)}],"truncated":{"true" if truncated else "false"}}}'
     return Response(content=body, media_type="application/json")
@@ -814,6 +822,7 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
     osm_only: set[str] = set()
     confirmed: set[str] = set()
     levels: dict[str, float] = {}
+    roofs: dict[str, str] = {}
     # 同建照的附屬小外框：套繪圖記的是整張建照的最高樓層，不是它自己的，當成樓層未知（畫成矮的一層）
     annex = "coalesce(annex, false)" if _has_column("buildings", "annex") else "false"
     city_sql = f"SELECT uid, CASE WHEN {annex} THEN NULL ELSE floors_above END, source, wkb FROM buildings WHERE {{where}}"
@@ -828,7 +837,8 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
         osm_sql = """
             SELECT uid, coalesce(curated_floors, trade_floors, permit_floors, levels), height, name, wkb, curated_height,
                    curated_floors IS NOT NULL, coalesce(curated_floors, trade_floors, permit_floors) IS NULL,
-                   trade_floors IS NOT NULL AND permit_floors IS NOT NULL AND trade_floors = permit_floors, levels
+                   trade_floors IS NOT NULL AND permit_floors IS NOT NULL AND trade_floors = permit_floors, levels, """ + (
+            "roof" if _has_column("osm_buildings", "roof") else "NULL") + """
             FROM osm_buildings WHERE {where}"""
         rows = _cur().execute(osm_sql.format(where=in_box) + f"""
             ORDER BY coalesce(curated_floors, trade_floors, permit_floors, levels) IS NULL,  -- 先保留知道樓層的
@@ -849,6 +859,7 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
         osm_only = {r[0] for r in rows if r[7]}  # 樓層只有 OSM 標註
         confirmed = {r[0] for r in rows if r[8]}  # 棟內實價與使用執照樓層一致
         levels = {r[0]: r[9] for r in rows if r[9] is not None}
+        roofs = {r[0]: r[10] for r in rows if r[10]}
     podium = podiums(osm, levels, trusted | set(real_h) | part_parents(_cur()))  # 大外框只是裙樓、樓層卻是塔樓的
     city, drop_osm = resolve_overlaps(with_podium_floors(osm, podium), city_rows, set(MODELS), trusted, TP_PERMIT_SOURCE, osm_only, confirmed)
     city = [c for c in city if c[0] in seen]  # 範圍外的到這裡只剩判斷用途，不畫
@@ -894,9 +905,7 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
         if u in MODELS:
             mf = f if f is not None else MODEL_FLOORS.get(u)
             for ring, z0, z1 in MODELS[u](g):
-                coords = ring if isinstance(ring[0][0], list) else [ring]  # 有中庭：[外圈, 中庭…]
-                geom = json.dumps({"type": "Polygon", "coordinates": coords}, separators=(",", ":"))
-                feats.append(_feature_json(len(feats), geom, uid=u, floors=mf,
+                feats.append(_feature_json(len(feats), _ring_json(ring), uid=u, floors=mf,
                                            h=z1, base=z0, name=name, src="model"))
             continue
         if parts.get(u):
@@ -913,6 +922,11 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
             if not has_tower:
                 feats.append(_feature_json(len(feats), shapely.to_geojson(inner_tower(g)), uid=u, floors=f,
                                            h=extrude_height(f, h), base=low, name=name, src="osm"))
+            continue
+        if u in roofs and u not in parts and (segs := roof_segments(g, roofs[u], None if u in real_h else f, real_h.get(u) or h)):
+            for ring, z0, z1 in segs:
+                feats.append(_feature_json(len(feats), _ring_json(ring), uid=u, floors=f, h=round(z1, 2), base=round(z0, 2),
+                                           ht=real_h.get(u) or h, name=name, src="roof"))
             continue
         feats.append(_feature_json(len(feats), shapely.to_geojson(g), uid=u, floors=f,
                                    h=real_h.get(u) or extrude_height(f, h), name=name, src="osm"))

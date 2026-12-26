@@ -31,6 +31,7 @@ SERVE_DIR = ROOT / "data" / "serve"
 NAMES_FILES = {"sitefloor/names.py", "curated/building_names.csv"}
 # 使照的程式：查詢要用到它們產生的欄位（permits.lend、no_lend），不能等每週更新
 PERMIT_FILES = {"curated/landmark_permits.csv", "curated/door_permits.csv", "sitefloor/permits.py", "sitefloor/permit_split.py"}
+ROOF_FILES = {"sitefloor/roofs.py"}  # 屋頂類型存在 osm_buildings
 STATS_FILES = {"sitefloor/stats.py"}
 RISK_FILES = {"sitefloor/risk.py", "sitefloor/factory.py", "sitefloor/business.py"}  # 重跑約 1.5 分鐘；stats 用到 door_risk
 EXPORT_FILES = {"sitefloor/export.py"}
@@ -120,6 +121,8 @@ def rebuild_steps(files: list[str] | None) -> list[str]:
             steps.add("areas")
         elif f in DOOR_COORDS_FILES:
             steps |= {"door_coords", "derive", "stats"} | NEEDS["curated"]
+        elif f in ROOF_FILES:
+            steps |= NEEDS["osm"]
         elif f in ROAD_PTS_FILES:
             steps.add("road_pts")
         elif f in EXPORT_FILES:

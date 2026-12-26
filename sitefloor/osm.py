@@ -30,6 +30,7 @@ import shapely
 from sitefloor import permit_split
 from sitefloor.db import connect
 from sitefloor.derive import btype_mode_sql
+from sitefloor.roofs import roof_kind
 
 PBF = Path("data/raw/osm/taiwan-latest.osm.pbf")
 CURATED_GEOJSON = Path("curated/buildings.geojson")
@@ -79,7 +80,7 @@ def read_buildings() -> gpd.GeoDataFrame:
     df = pyogrio.read_dataframe(
         PBF,
         layer="multipolygons",
-        columns=["osm_id", "osm_way_id", "name", "building", "leisure", "other_tags"],
+        columns=["osm_id", "osm_way_id", "name", "building", "leisure", "amenity", "man_made", "other_tags"],
         where="building IS NOT NULL OR leisure = 'stadium'",
     )
     df = df[~underground(df.other_tags.fillna(""))].copy()
@@ -91,15 +92,17 @@ def read_buildings() -> gpd.GeoDataFrame:
     df["levels"] = levels.where((levels >= 1) & (levels <= 110)).round().astype("Int16")
     df["height"] = height.where((height >= 2) & (height <= 600))
     df["uid"] = "osm:" + df.osm_way_id.fillna("r" + df.osm_id.astype(str)).astype(str)
-    out = df[["uid", "name", "building", "levels", "height", "geometry"]].set_crs(4326, allow_override=True)
+    df["roof"] = [roof_kind(*x) for x in zip(df.name, df.building, df.amenity, tags.map(lambda s: _tag(s, "religion") or None),
+                                             tags.map(lambda s: _tag(s, "roof:shape") or None), df.man_made)]
+    out = df[["uid", "name", "building", "levels", "height", "roof", "geometry"]].set_crs(4326, allow_override=True)
     if CURATED_GEOJSON.exists():
         extra = gpd.read_file(CURATED_GEOJSON).set_crs(4326, allow_override=True)
-        for col in ("name", "building", "levels", "height"):
+        for col in ("name", "building", "levels", "height", "roof"):
             if col not in extra:
                 extra[col] = None
         extra["levels"] = pd.to_numeric(extra["levels"], errors="coerce").round().astype("Int16")
         extra["height"] = pd.to_numeric(extra["height"], errors="coerce")
-        out = pd.concat([out, extra[["uid", "name", "building", "levels", "height", "geometry"]]], ignore_index=True)
+        out = pd.concat([out, extra[["uid", "name", "building", "levels", "height", "roof", "geometry"]]], ignore_index=True)
     return out
 
 
@@ -483,6 +486,7 @@ def main():
             "building": b.building,
             "levels": b.levels,
             "height": b.height,
+            "roof": b.roof,  # 自動套的屋頂類型（roofs.py），NULL＝平頂
             "trade_floors": b.trade_floors.astype("Int16"),
             "permit_floors": b.permit_floors.astype("Int16"),
             "curated_floors": b.curated_floors.astype("Int16"),

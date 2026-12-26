@@ -765,11 +765,12 @@ function mapTheme(dark) {
 }
 // 沒有樓層、只有 OSM 高度的建物：以 高度÷3.2m 上色；選中與 Hover 改用 feature-state（不重編整個圖層樣式）
 function bldgColorExpr(dark) {
-  const fl = ["coalesce", ["get", "floors"], ["/", ["get", "h"], 3.2]];
-  const shade = i => ["case", ["in", ["get", "src"], ["literal", ["model", "osm_part"]]], RAMP_VARIANTS[i][0],
+  const fl = ["coalesce", ["get", "floors"], ["/", ["coalesce", ["get", "ht"], ["get", "h"]], 3.2]];  // ht：套了屋頂的建物整棟的高度
+  const shade = i => ["case", ["in", ["get", "src"], ["literal", ["model", "osm_part", "roof"]]], RAMP_VARIANTS[i][0],
     ["match", ["%", ["id"], 3], 1, RAMP_VARIANTS[i][1], 2, RAMP_VARIANTS[i][2], RAMP_VARIANTS[i][0]]];
   const rampExpr = ["step", fl, shade(0), ...RAMP.slice(1).flatMap(([min], idx) => [min, shade(idx + 1)])];
-  const baseExpr = ["case", ["all", ["==", ["get", "floors"], null], ["==", ["get", "h"], null]], mapTheme(dark).unk, rampExpr];
+  const baseExpr = ["case", ["all", ["==", ["get", "floors"], null],
+    ["any", ["==", ["get", "h"], null], ["all", ["==", ["get", "src"], "roof"], ["==", ["get", "ht"], null]]]], mapTheme(dark).unk, rampExpr];
   return ["case",
     ["boolean", ["feature-state", "selected"], false], SEL_COLOR,
     ["boolean", ["feature-state", "hover"], false], HOVER_COLOR,

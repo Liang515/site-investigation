@@ -1,0 +1,129 @@
+"""依建物類型自動套的屋頂外型：廟宇、城門、教堂、燈塔，以及 OSM 標了 roof:shape 的建物。
+
+有手工模型（models.py）的不用這裡的。外型是示意：斜度、屋簷依類型取常見比例，不是量測值；樓層顏色與卡片不受影響
+（樓層未知的廟宇仍是「未知」的顏色，只是畫出屋頂）。每棟最多 MAX_SEGS 段、每段多半是長方形，避免拖慢地圖。
+"""
+
+import math
+import re
+
+from sitefloor.models import _local, _meters, _rect
+
+FLOOR_M = 3.2
+MAX_SEGS = 6
+MIN_SIDE = 4  # 短邊不到這麼寬的（小祠、涼亭）看不出屋頂，照舊畫方塊
+MAX_AREA = {"temple": 1500, "church": 1500, "gate": 1500}  # 更大的外框是整個廟埕、院區，套一個大屋頂反而不像
+RECT_RATIO = 0.75  # 外框占最小外接長方形的比例低於這個就不當長方形
+OSM_SHAPES = {"gabled": "gabled", "hipped": "hipped", "half-hipped": "hipped", "hipped-and-gabled": "hipped", "mansard": "hipped",
+              "pyramidal": "pyramidal", "cone": "pyramidal", "round": "round", "dome": "dome", "saltbox": "gabled"}
+_TEMPLE = re.compile(r"(宮|廟|寺|祠|殿|壇|岩|巖|禪院|精舍)$")
+_GATE = re.compile(r"(城門|迎曦門|兌悅門|靖波門|[府城].{0,4}門|^[東西南北]門(樓)?$)")
+_NOT_TEMPLE = re.compile(r"辦公|香客|停車|廁|餐|宿舍|活動中心|大樓|納骨|金爐|戲臺|戲台")
+
+
+def roof_kind(name, building, amenity, religion, roof_shape, man_made=None) -> str | None:
+    """建物要套哪種屋頂；None＝照舊畫平頂。OSM 標的屋頂形狀優先。"""
+    name = name if isinstance(name, str) else ""
+    religion = religion if isinstance(religion, str) else None  # pandas 的 NaN
+    if man_made == "lighthouse" or building == "lighthouse" or name.endswith("燈塔"):
+        return "lighthouse"
+    if roof_shape == "flat":
+        return None
+    if roof_shape in OSM_SHAPES:
+        return OSM_SHAPES[roof_shape]
+    if _GATE.search(name) and not _TEMPLE.search(name) and building in ("yes", "gate", "city_gate", "historic", "gatehouse", "public"):
+        return "gate"
+    if _NOT_TEMPLE.search(name):
+        return None
+    if religion == "christian" and amenity == "place_of_worship" or religion in (None, "christian") and building in ("church", "chapel", "cathedral"):
+        return "church"
+    if building in ("temple", "shrine", "church") or (_TEMPLE.search(name) and (amenity == "place_of_worship" or religion in ("taoist", "buddhist"))):
+        return "temple"
+    return None
+
+
+def _frame(poly):
+    """外框的最小外接長方形：中心、長、寬、長邊方向（度，正東逆時針）。"""
+    p = list(poly.minimum_rotated_rectangle.exterior.coords)
+    (l1, a1), (l2, a2) = [(math.dist(p[i], p[i + 1]), math.degrees(math.atan2(p[i + 1][1] - p[i][1], p[i + 1][0] - p[i][0])))
+                          for i in (0, 1)]
+    c = ((p[0][0] + p[2][0]) / 2, (p[0][1] + p[2][1]) / 2)
+    return (c, l1, l2, a1) if l1 >= l2 else (c, l2, l1, a2)
+
+
+def _profile(kind: str, n: int) -> list[tuple[float, float, float]]:
+    """屋頂由下往上 n 段：（底部比例, 頂部比例, 內縮比例 0–1）。"""
+    if kind in ("round", "dome"):  # 圓弧：等高切段，寬度＝弧線
+        return [(i / n, (i + 1) / n, 1 - math.sqrt(1 - ((i + 0.5) / n) ** 2)) for i in range(n)]
+    return [(i / n, (i + 1) / n, (i + 0.5) / n) for i in range(n)]
+
+
+def roof_segments(g, kind: str, floors=None, height=None) -> list[tuple[list, float, float]] | None:
+    """外框＋屋頂類型 → 模型（和 models.py 同格式）；不適合套的回 None（照舊畫方塊）。
+    高度：知道樓層時牆身＝樓層×3.2 m、屋頂加在上面；只有 OSM height 時總高＝height；都沒有時牆身用一層。"""
+    m, back = _meters(g)
+    poly = max(getattr(m, "geoms", [m]), key=lambda p: p.area)
+    if poly.area <= 0 or not poly.is_valid:
+        return None
+    c, length, width, deg = _frame(poly)
+    if kind == "lighthouse":
+        return _lighthouse(g, min(width, 9), height)
+    if width < MIN_SIDE or poly.area > MAX_AREA.get(kind, 6000) or (kind != "dome" and poly.interiors):
+        return None
+    rectish = poly.area / (length * width) >= RECT_RATIO
+    if not rectish and kind != "dome":
+        return None  # ㄇ字、L 形：不知道哪裡是正殿
+    rise = {"round": 0.25, "dome": 0.5, "pyramidal": 0.4, "church": 0.45}.get(kind, 0.3) * width
+    rise = min(max(rise, 1.2), 20 if kind == "dome" else 7)
+    if floors:
+        wall = float(floors) * FLOOR_M
+    elif height:
+        rise = min(rise, height * 0.6)
+        wall = height - rise
+    else:
+        wall = {"temple": 4.0, "church": 4.5, "gate": 5.0}.get(kind, FLOOR_M)
+
+    lon, lat = g.centroid.x, g.centroid.y
+
+    def rect(l, w):
+        a = math.radians(deg)
+        pts = [(c[0] + u * math.cos(a) - v * math.sin(a), c[1] + u * math.sin(a) + v * math.cos(a)) for u, v in _rect(l, w)]
+        return _local(lon, lat, 0, pts)
+
+    def outline(p):
+        return [[list(q) for q in back(p).exterior.coords]]
+
+    if kind == "dome":
+        mid = poly.centroid
+        import shapely.affinity
+        segs = [(outline(poly), 0, wall)]
+        for z0, z1, s in _profile(kind, 5):
+            segs.append((outline(shapely.affinity.scale(poly, 1 - s, 1 - s, origin=mid)), wall + rise * z0, wall + rise * z1))
+        return segs
+    if kind in ("temple", "gate"):  # 牆身內縮、屋簷出挑、上面兩段坡、窄屋脊
+        inset = min(1.5, width * 0.08)
+        eave = min(0.6, rise * 0.25)
+        body = [(rect(length - 2 * inset, width - 2 * inset), 0, wall)]
+        slope = [(length, width, 0, eave), (length * 0.93, width * 0.66, eave, rise * 0.55), (length * 0.86, width * 0.3, rise * 0.55, rise * 0.9),
+                 (length * 0.8, min(1.0, width * 0.12), rise * 0.9, rise * 1.05)]
+        return body + [(rect(l, w), wall + a, wall + b) for l, w, a, b in slope]
+    segs = [(outline(poly), 0, wall)]
+    for z0, z1, s in _profile(kind, 4):
+        if kind == "hipped":
+            l, w = length - width * s, width * (1 - s)
+        elif kind == "pyramidal":
+            l, w = length * (1 - s), width * (1 - s)
+        else:  # gabled、round、church：山牆在兩端，長度不變
+            l, w = length, width * (1 - s)
+        segs.append((rect(l, w), wall + rise * z0, wall + rise * z1))
+    return segs
+
+
+def _lighthouse(g, width: float, height) -> list[tuple[list, float, float]]:
+    """燈塔：八角塔身往上收，外突的看臺與燈室。沒標高度時用 14 m。"""
+    from sitefloor.models import _octagon
+
+    h, w = float(height or 14), max(width, 3.0)
+    c = g.centroid
+    tiers = [(0, 0.42, 1), (0.42, 0.8, 0.8), (0.8, 0.84, 1.05), (0.84, 0.95, 0.5), (0.95, 1, 0.25)]
+    return [(_local(c.x, c.y, 0, _octagon(w * k)), h * a, h * b) for a, b, k in tiers]
