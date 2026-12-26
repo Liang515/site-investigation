@@ -1,4 +1,4 @@
-"""依建物類型自動套的屋頂外型：廟宇、城門、教堂、燈塔，以及 OSM 標了 roof:shape 的建物。
+"""依建物類型自動套的屋頂外型：廟宇、城門、教堂、燈塔、寶塔，以及 OSM 標了 roof:shape 的建物。
 
 有手工模型（models.py）的不用這裡的。外型是示意：斜度、屋簷依類型取常見比例，不是量測值；樓層顏色與卡片不受影響
 （樓層未知的廟宇仍是「未知」的顏色，只是畫出屋頂）。每棟最多 MAX_SEGS 段、每段多半是長方形，避免拖慢地圖。
@@ -7,7 +7,8 @@
 import math
 import re
 
-from sitefloor.shapes import _local, _meters, _octagon, _rect, frame
+from sitefloor.landmark_models import pagoda
+from sitefloor.shapes import _coords, _local, _meters, _octagon, _rect, frame
 
 FLOOR_M = 3.2
 MAX_SEGS = 6
@@ -27,6 +28,8 @@ def roof_kind(name, building, amenity, religion, roof_shape, man_made=None) -> s
     religion = religion if isinstance(religion, str) else None  # pandas 的 NaN
     if man_made == "lighthouse" or building == "lighthouse" or name.endswith("燈塔"):
         return "lighthouse"
+    if building == "pagoda":
+        return "pagoda"
     if roof_shape == "flat":
         return None
     if roof_shape in OSM_SHAPES:
@@ -52,6 +55,12 @@ def _profile(kind: str, n: int) -> list[tuple[float, float, float]]:
 def roof_segments(g, kind: str, floors=None, height=None) -> list[tuple[list, float, float]] | None:
     """外框＋屋頂類型 → 模型（和 models.py 同格式）；不適合套的回 None（照舊畫方塊）。
     高度：知道樓層時牆身＝樓層×3.2 m、屋頂加在上面；只有 OSM height 時總高＝height；都沒有時牆身用一層。"""
+    if len(getattr(g, "geoms", [])) > 1:  # 外框分成好幾塊（前殿、後殿）：各自套，套不了的那塊畫平頂
+        parts = [(p, roof_segments(p, kind, floors, height)) for p in g.geoms]
+        if not any(segs for _, segs in parts):
+            return None
+        flat = floors * FLOOR_M if floors else height or FLOOR_M
+        return [s for p, segs in parts for s in (segs or [(_coords(p), 0, flat)])]
     m, back = _meters(g)
     poly = max(getattr(m, "geoms", [m]), key=lambda p: p.area)
     if poly.area <= 0 or not poly.is_valid:
@@ -59,6 +68,9 @@ def roof_segments(g, kind: str, floors=None, height=None) -> list[tuple[list, fl
     c, length, width, deg = frame(poly)
     if kind == "lighthouse":
         return _lighthouse(g, min(width, 9), height)
+    if kind == "pagoda":
+        n = min(max(int(floors or 5), 3), 9)
+        return pagoda(g, float(height or n * 4), n)
     if width < MIN_SIDE or poly.area > MAX_AREA.get(kind, 6000) or (kind != "dome" and poly.interiors):
         return None
     rectish = poly.area / (length * width) >= RECT_RATIO

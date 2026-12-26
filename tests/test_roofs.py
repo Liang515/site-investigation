@@ -20,6 +20,7 @@ BOX = shapely.box(121.0, 25.0, 121.0002, 25.0001)  # 約 20×11 m
     (("某某宮", "temple", None, "taoist", "flat"), None),  # OSM 標平頂的優先
     (("臺北府城北門", "yes", None, None, None), "gate"),
     (("北門", "train_station", None, None, None), None),  # 同名車站
+    (("龍塔", "pagoda", None, None, None), "pagoda"),
     (("鵝鑾鼻燈塔", "yes", None, None, None), "lighthouse"),
 ])
 def test_roof_kind(args, kind):
@@ -44,3 +45,16 @@ def test_skips_outlines_that_are_not_one_hall():
     u = BOX.difference(shapely.box(121.00005, 25.00003, 121.00015, 25.0001))  # ㄇ字形
     assert roof_segments(u, "temple") is None
     assert roof_segments(shapely.box(121.0, 25.0, 121.00002, 25.00002), "temple") is None  # 小祠
+
+
+def test_pagoda_has_one_roof_per_floor():
+    assert roof_segments(BOX, "pagoda", floors=7)[-1][2] == pytest.approx(28)
+    assert len(roof_segments(BOX, "pagoda", floors=7)) == 15
+
+
+def test_every_part_of_a_split_outline_is_drawn():
+    """外框分成好幾塊（前殿、後殿）：每塊都要畫；套不了屋頂的那塊畫成平頂，不能消失。"""
+    small = shapely.box(121.0003, 25.0, 121.00032, 25.00002)
+    segs = roof_segments(shapely.MultiPolygon([BOX, shapely.box(121.0, 25.0003, 121.0002, 25.0004), small]), "temple")
+    assert [z0 for _, z0, _ in segs].count(0) == 3
+    assert len(segs) == 2 * len(roof_segments(BOX, "temple")) + 1

@@ -199,6 +199,5 @@ MODELS = {
     "osm:363490447": juguang_tower,
     "osm:r9078558": taipei_mosque,
     "osm:1198896246": lambda g: pagoda(g, 46, 8),  # 日月潭慈恩塔：8 層、46 m（OSM）
-    "osm:81161399": lambda g: pagoda(g, 28, 7),  # 左營龍虎塔的虎塔：7 層，高度依每層 4 m 估計
     "osm:378443967": cathay_landmark,
 }
