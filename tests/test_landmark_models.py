@@ -57,6 +57,13 @@ def test_lighthouse_height_is_the_published_one():
     assert lighthouse(39.9)(SITE)[-1][2] == pytest.approx(39.9)
 
 
+def test_lighthouse_with_a_broken_outline_falls_back():
+    bow = shapely.Polygon([(121.5, 25.0), (121.5001, 25.0001), (121.5001, 25.0), (121.5, 25.0001)])  # 自己交叉的外框
+    assert lighthouse(20)(bow) == []  # 空的＝照舊畫方塊，不能讓整個畫面出錯
+    rings = [r for r, _, _ in lighthouse(20)(shapely.MultiPolygon([SITE, bow]))]
+    assert all(len(p) == 2 for ring in rings for r in ring for p in r)
+
+
 def test_no_landmark_is_defined_twice():
     assert len(MODELS) + len(FLAT) == len(SECOND) + len(THIRD) + len(ROOFS)
 

@@ -85,7 +85,12 @@ def arch(g) -> Segs:
 
 def lighthouse(height: float):
     """燈塔：塔高取航港局公布的數字（維基百科燈塔列表）。"""
-    return lambda g: [([ring], z0, z1) for ring, z0, z1 in roof_segments(g, "lighthouse", None, height)]
+
+    def make(g) -> Segs:
+        segs = roof_segments(g, "lighthouse", None, height) or []  # 外框無效時回空的，照舊畫方塊
+        return [(ring if isinstance(ring[0][0], list) else [ring], z0, z1) for ring, z0, z1 in segs]
+
+    return make
 
 
 def flat(g) -> Segs:
