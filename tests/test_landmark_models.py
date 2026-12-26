@@ -90,6 +90,23 @@ def test_courtyard_stays_open_under_pitched_roof():
     assert not any(shapely.Polygon(rings[0], rings[1:]).contains(centre) for rings, *_ in segs)
 
 
+def test_with_courts_keeps_the_hole_the_outline_already_has():
+    """外框本來就挖好天井時以外框為準：再挖一個位置稍微不同的，會把旁邊的廂房切斷。"""
+    x0, y0, x1, y1 = SITE.bounds
+    w, h = x1 - x0, y1 - y0
+    hole = shapely.box(x0 + 0.3 * w, y0 + 0.1 * h, x0 + 0.7 * w, y0 + 0.6 * h)
+    ring = SITE.difference(hole)
+    court = (0.35, 0.75, 0.0, 0.5)
+    base = [s for s in with_courts(4, court)(ring) if s[1] == 0]
+    drawn = shapely.union_all([shapely.Polygon(r[0], r[1:]) for r, *_ in base])
+    assert drawn.symmetric_difference(ring).area < 0.02 * ring.area
+    # 外框只有一個小縫隙，不算天井，照指定的位置挖
+    slit = SITE.difference(shapely.box(x0 + 0.1 * w, y0 + 0.8 * h, x0 + 0.13 * w, y0 + 0.85 * h))
+    base = [s for s in with_courts(4, court)(slit) if s[1] == 0]
+    drawn = shapely.union_all([shapely.Polygon(r[0], r[1:]) for r, *_ in base])
+    assert drawn.area < 0.85 * slit.area
+
+
 def test_stands_slope_down_when_the_field_is_already_cut_out():
     """外框已挖掉場內空地：看台仍要由外往內降低，內圈不能和外圈一樣高。"""
     field = shapely.box(121.5002, 25.0002, 121.5006, 25.0003)
