@@ -109,12 +109,13 @@ def test_city_outline_keeps_the_roof_shape():
     original = PITCHED[uid]
     PITCHED[uid] = lambda g: [([list(g.exterior.coords)], 0, 4), ([list(g.exterior.coords)], 4, 8)]
     try:
-        assert max(z for *_, z in city_roof(g, None, [(uid, None, g)])) == 8
-        assert max(z for *_, z in city_roof(g, 2, [(uid, None, g)])) == 8
-        assert max(z for *_, z in city_roof(g, 5, [(uid, None, g)])) == 16
-        assert city_roof(g, 5, [(uid, None, translate(g, 0.0002))]) is None
+        assert max(z for *_, z in city_roof(g, None, [(uid, None, g, None)])) == 8
+        assert max(z for *_, z in city_roof(g, 2, [(uid, None, g, None)])) == 8
+        assert max(z for *_, z in city_roof(g, 5, [(uid, None, g, None)])) == 16
+        assert city_roof(g, 5, [(uid, None, translate(g, 0.0002), None)]) is None
         assert city_roof(g, 5, []) is None
     finally:
         PITCHED[uid] = original
-    segs = city_roof(g, 1, [("osm:auto", "temple", g)])
-    assert len(segs) > 1 and max(z for *_, z in segs) > 3.2
+    assert max(z for *_, z in city_roof(g, None, [("osm:auto", "temple", g, 20)])) == pytest.approx(20, abs=0.5)  # 沒有樓層才用 OSM 高度
+    segs = city_roof(g, 1, [("osm:auto", "temple", g, 20)])
+    assert len(segs) > 1 and 3.2 < max(z for *_, z in segs) < 20

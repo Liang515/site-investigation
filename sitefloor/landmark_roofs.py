@@ -1381,13 +1381,13 @@ PITCHED = {
 
 def city_roof(g, floors, shaped) -> list | None:
     """市府外框取代了有屋頂外型的 OSM 建物時，讓外型留著：樓層用市府的，只換立體外型。
-    shaped：[(OSM uid, 自動屋頂類型, OSM 外框)]。兩個外框要大致重合（交集／聯集過半）才算同一棟。"""
-    for uid, kind, og in shaped:
+    shaped：[(OSM uid, 自動屋頂類型, OSM 外框, OSM 高度)]；高度只在市府沒有樓層時用。兩個外框要大致重合（交集／聯集過半）才算同一棟。"""
+    for uid, kind, og, height in shaped:
         both = _inter_area(g, og)
         if both < SAME_BUILDING * (g.area + og.area - both):
             continue
         if uid not in PITCHED:
-            return roof_segments(g, kind, floors)
+            return roof_segments(g, kind, floors, None if floors else height)
         segs = PITCHED[uid](og)
         top = max(z1 for *_, z1 in segs)
         k = max(1, floors * FLOOR_M / top) if floors and top > 1 else 1  # 比已知樓層矮的拉高到樓層高度；空地不拉
