@@ -391,8 +391,18 @@ def fubon_a25(g) -> list[tuple[list, float, float]]:
 
 
 def shin_kong_tower(g) -> list[tuple[list, float, float]]:
-    """新光人壽保險摩天大樓（1993）：地上 51 層，屋頂 238.15 m、尖頂 244.15 m（維基百科）；頂部收分。"""
-    return tower_crown(g, 200, 238.15, 12, 4, 244.15)
+    """新光人壽保險摩天大樓（1993）：地上 51 層，屋頂 238.15 m、尖頂 244.15 m（維基百科）。
+    OSM 外框（約 40 × 85 m）是整個裙樓；上緣逐階退縮，塔樓較細，頂部四面往中央收成尖頂。
+    裙樓高度、塔樓與各階寬度沒有公開尺寸，依實景照比例估計，塔樓假設位在基地中央。"""
+    c = g.centroid
+    tiers = [(38, 74, 38), (46, 64, 37), (53, 55, 36),  # （頂部高度、南北長、東西寬）裙樓退縮
+             (205, 46, 35),  # 塔樓
+             (219, 40, 30), (229, 28, 20), (235, 16, 13), (238.15, 8, 8), (244.15, 3, 3)]  # 收頂與尖頂
+    segs, z = [(_coords(g), 0, 30)], 30
+    for top, length, width in tiers:
+        segs.append((_local(c.x, c.y, 90.5, _rect(length, width)), z, top))
+        z = top
+    return segs
 
 
 def _diamond_tower(poly, z_base: float, body_top: float, roof: float, inset: float = 1.2) -> list[tuple]:

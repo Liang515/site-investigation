@@ -67,6 +67,21 @@ def test_tower_crown_steps_in_to_spire():
     assert widths == sorted(widths, reverse=True)  # 越往上越窄
 
 
+def test_shin_kong_tower_is_slimmer_than_its_podium():
+    from shapely.geometry import Polygon
+
+    from sitefloor.models import shin_kong_tower
+    lon, lat = 121.5153, 25.046
+    outline = Polygon([(lon - 2e-4, lat - 3.84e-4), (lon + 2e-4, lat - 3.84e-4), (lon + 2e-4, lat + 3.84e-4), (lon - 2e-4, lat + 3.84e-4)])
+    segs = shin_kong_tower(outline)
+    assert segs[0][1] == 0 and segs[-1][2] == 244.15
+    assert all(top == base for (_, _, top), (_, base, _) in pairwise(segs))
+    spans = [_span(ring) for ring, _, _ in segs[1:]]
+    assert all(a[0] >= b[0] and a[1] > b[1] for a, b in pairwise(spans))  # 往上只會變細
+    shaft = next(ring for ring, z0, z1 in segs if z1 - z0 > 100)
+    assert _span(shaft)[1] < 0.6 * 7.68e-4  # 塔樓南北長不到基地的六成
+
+
 def test_nanshan_plaza_tower_and_diamond_annex():
     """臺北南山廣場：西側主塔 0–272 m 東西向「合掌」收分、東側 3 層鑽石造型入口棟約 19 m。"""
     import shapely
