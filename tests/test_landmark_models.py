@@ -7,10 +7,11 @@ from sitefloor.landmark_models import china_steel_hq, pagoda, tiers
 from sitefloor.landmark_models_more import MODELS as THIRD
 from sitefloor.landmark_models_more import Site, blocks
 from sitefloor.landmark_roofs import PITCHED as ROOFS
-from sitefloor.landmark_roofs import pitched
+from sitefloor.landmark_roofs import flat, pitched, with_courts
 from sitefloor.shapes import _meters, bowl
 
-MODELS = {**SECOND, **THIRD, **ROOFS}
+FLAT = {uid for uid, make in ROOFS.items() if make is flat}
+MODELS = {uid: make for uid, make in {**SECOND, **THIRD, **ROOFS}.items() if uid not in FLAT}
 
 SITE = shapely.box(121.5, 25.0, 121.5008, 25.0005)  # 約 81×55 m
 
@@ -38,7 +39,7 @@ def test_known_heights():
 
 
 def test_no_landmark_is_defined_twice():
-    assert len(MODELS) == len(SECOND) + len(THIRD) + len(ROOFS)
+    assert len(MODELS) + len(FLAT) == len(SECOND) + len(THIRD) + len(ROOFS)
 
 
 def test_blocks_follow_the_turned_site_and_stay_inside():
@@ -72,3 +73,18 @@ def test_pitched_houses_are_not_landmark_models():
     from sitefloor.models import MODELS as ALL
 
     assert not set(ROOFS) & set(ALL)
+
+
+def test_cleared_or_open_sites_are_drawn_as_ground():
+    """外框是整個園區或空地的只貼地面，不會蓋住裡面的建物。"""
+    assert FLAT
+    for uid in FLAT:
+        assert [(z0, z1) for _, z0, z1 in ROOFS[uid](SITE)] == [(0.0, 0.3)]
+
+
+def test_courtyard_stays_open_under_pitched_roof():
+    """外框沒挖洞的院落：天井要留空，不論牆身或屋頂都不能蓋到。"""
+    segs = with_courts(4, (0.4, 0.6, 0.4, 0.6))(SITE)
+    centre = SITE.centroid
+    assert len(segs) > 1
+    assert not any(shapely.Polygon(rings[0], rings[1:]).contains(centre) for rings, *_ in segs)
