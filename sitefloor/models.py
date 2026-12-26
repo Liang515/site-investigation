@@ -10,6 +10,7 @@
 import itertools
 
 from sitefloor.landmark_models import MODELS as MORE_MODELS
+from sitefloor.landmark_models_more import MODELS as THIRD_MODELS
 from sitefloor.shapes import (
     _coords,
     _local,
@@ -485,7 +486,7 @@ MODEL_FLOORS = {
 
 # OSM 建物 uid → 模型（第二批在 landmark_models.py）
 MODELS = {
-    **MORE_MODELS,
+    **MORE_MODELS, **THIRD_MODELS,
     "osm:1159328965": taipei101,
     "osm:1052759757": cks_hall,
     "osm:1052759776": national_theater,
@@ -513,4 +514,5 @@ MODELS = {
     "osm:230984631": xinzhuang_gym,
     "osm:r9106110": xinzhuang_baseball_stands,
     "osm:665628025": lambda _g=None: [],  # 球場整座外框（含草皮）不畫，看台另外畫
+    "osm:242905067": lambda _g=None: [],  # 斗六棒球場整個園區，同上
 }

@@ -8,10 +8,19 @@ import math
 import re
 
 from sitefloor.landmark_models import pagoda
-from sitefloor.shapes import _coords, _local, _meters, _octagon, _rect, frame
+from sitefloor.shapes import (
+    _coords,
+    _local,
+    _meters,
+    _octagon,
+    _rect,
+    bowl,
+    frame,
+    gym_roof,
+)
 
 FLOOR_M = 3.2
-MAX_SEGS = 6
+MAX_SEGS = 7
 MIN_SIDE = 4  # 短邊不到這麼寬的（小祠、涼亭）看不出屋頂，照舊畫方塊
 MAX_AREA = {"temple": 1500, "church": 1500, "gate": 1500}  # 更大的外框是整個廟埕、院區，套一個大屋頂反而不像
 RECT_RATIO = 0.75  # 外框占最小外接長方形的比例低於這個就不當長方形
@@ -19,6 +28,8 @@ OSM_SHAPES = {"gabled": "gabled", "hipped": "hipped", "half-hipped": "hipped", "
               "pyramidal": "pyramidal", "cone": "pyramidal", "round": "round", "dome": "dome", "saltbox": "gabled"}
 _TEMPLE = re.compile(r"(宮|廟|寺|祠|殿|壇|岩|巖|禪院|精舍)$")
 _GATE = re.compile(r"(城門|迎曦門|兌悅門|靖波門|[府城].{0,4}門|^[東西南北]門(樓)?$)")
+_STADIUM = re.compile(r"(棒球場|棒主球場|棒副球場|田徑場|體育場)$")
+_ARENA = re.compile(r"(體育館|巨蛋|風雨[籃排]?球場|室內[籃排網]?球場|[室溫].{0,2}游泳[池館]|游泳館)$")
 _NOT_TEMPLE = re.compile(r"辦公|香客|停車|廁|餐|宿舍|活動中心|大樓|納骨|金爐|戲臺|戲台")
 
 
@@ -38,6 +49,10 @@ def roof_kind(name, building, amenity, religion, roof_shape, man_made=None) -> s
         return "gate"
     if _NOT_TEMPLE.search(name):
         return None
+    if _STADIUM.search(name):
+        return "stadium"
+    if _ARENA.search(name):
+        return "arena"
     if religion == "christian" and amenity == "place_of_worship" or religion in (None, "christian") and building in ("church", "chapel", "cathedral"):
         return "church"
     if building in ("temple", "shrine", "church") or (_TEMPLE.search(name) and (amenity == "place_of_worship" or religion in ("taoist", "buddhist"))):
@@ -71,6 +86,14 @@ def roof_segments(g, kind: str, floors=None, height=None) -> list[tuple[list, fl
     if kind == "pagoda":
         n = min(max(int(floors or 5), 3), 9)
         return pagoda(g, float(height or n * 4), n)
+    if kind == "stadium":  # 看台；太小的是附屬建物，太大的是整個園區
+        return bowl(g) if 6000 < poly.area < 45000 and not floors else None
+    if kind == "arena":  # 樓層已知的照樓層畫；沒有的用體育館常見的高度：牆 8 m、弧形屋頂
+        if floors or height or not 300 < poly.area < 15000:
+            return None
+        return gym_roof(g, 8, 8 + min(max(width * 0.1, 2), 8), width * 0.3, 4)
+    if kind == "temple" and MAX_AREA["temple"] < poly.area < 7000 and (floors or 1) <= 2:
+        return _temple_court(back, poly, c, length, width, deg)
     if width < MIN_SIDE or poly.area > MAX_AREA.get(kind, 6000) or (kind != "dome" and poly.interiors):
         return None
     rectish = poly.area / (length * width) >= RECT_RATIO
@@ -119,6 +142,27 @@ def roof_segments(g, kind: str, floors=None, height=None) -> list[tuple[list, fl
         else:  # gabled、round、church：山牆在兩端，長度不變
             l, w = length, width * (1 - s)
         segs.append((rect(l, w), wall + rise * z0, wall + rise * z1))
+    return segs
+
+
+def _temple_court(back, poly, c, length: float, width: float, deg: float) -> list[tuple[list, float, float]] | None:
+    """大型廟埕：四周廂房、中間正殿（位置取基地中央，示意）。外框不方正的看不出格局，回 None。"""
+    import shapely
+    import shapely.affinity
+
+    if poly.area / (length * width) < RECT_RATIO or width < 25:
+        return None
+    wing = min(width * 0.18, 9)
+    body = shapely.Polygon(poly.exterior).simplify(0.5)
+    segs = []
+    for a, b, z0, z1 in ((0, 1, 0, 4.5), (0.2, 0.8, 4.5, 5.8), (0.4, 0.6, 5.8, 7)):  # 廂房：往屋脊收兩段
+        ring = body.buffer(-wing * a, join_style="mitre").difference(body.buffer(-wing * b, join_style="mitre"))
+        if ring.geom_type == "Polygon" and not ring.is_empty:
+            segs.append((_coords(back(ring)), z0, z1))
+    l, w = (length - 2 * wing) * 0.62, (width - 2 * wing) * 0.7
+    for fl, fw, z0, z1 in ((0.94, 0.9, 0, 6.5), (1, 1, 6.5, 7.2), (0.92, 0.62, 7.2, 9), (0.85, 0.28, 9, 10.8)):
+        hall = shapely.affinity.rotate(shapely.box(c[0] - l * fl / 2, c[1] - w * fw / 2, c[0] + l * fl / 2, c[1] + w * fw / 2), deg, origin=c)
+        segs.append((_coords(back(hall)), z0, z1))
     return segs
 
 

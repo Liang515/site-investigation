@@ -85,6 +85,22 @@ def dome_roof(g, wall: float, top: float, inset: float, n: int = 7) -> list[tupl
     return segs
 
 
+def bowl(g, top: float = 14, step: float = 7, n: int = 3) -> list[tuple[list, float, float]]:
+    """球場看台：外框往內 n 階、每階寬 step 公尺，越往場內越低，中間留空。"""
+    m, back = _meters(g)
+    segs, outer = [], m.simplify(0.5)
+    for i in range(n):
+        inner = outer.buffer(-step, join_style="mitre")
+        ring = outer.difference(inner)
+        for p in getattr(ring, "geoms", [ring]):
+            if p.geom_type == "Polygon" and p.area > 20:
+                segs.append((_coords(back(p)), 0.0, top * (n - i) / n))
+        if inner.is_empty:
+            break
+        outer = inner
+    return segs
+
+
 def frame(poly):
     """外框的最小外接長方形：中心、長、寬、長邊方向（度，正東逆時針）。"""
     p = list(poly.minimum_rotated_rectangle.exterior.coords)

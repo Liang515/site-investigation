@@ -41,7 +41,7 @@ def test_known_floors_set_the_wall_and_height_is_total():
 
 
 def test_skips_outlines_that_are_not_one_hall():
-    assert roof_segments(shapely.box(121.0, 25.0, 121.0006, 25.0006), "temple") is None  # 整個廟埕
+    assert roof_segments(shapely.box(121.0, 25.0, 121.001, 25.001), "temple") is None  # 超過 7,000 m² 的是整個園區
     u = BOX.difference(shapely.box(121.00005, 25.00003, 121.00015, 25.0001))  # ㄇ字形
     assert roof_segments(u, "temple") is None
     assert roof_segments(shapely.box(121.0, 25.0, 121.00002, 25.00002), "temple") is None  # 小祠
@@ -58,3 +58,29 @@ def test_every_part_of_a_split_outline_is_drawn():
     segs = roof_segments(shapely.MultiPolygon([BOX, shapely.box(121.0, 25.0003, 121.0002, 25.0004), small]), "temple")
     assert [z0 for _, z0, _ in segs].count(0) == 3
     assert len(segs) == 2 * len(roof_segments(BOX, "temple")) + 1
+
+
+def test_large_temple_court_has_wings_and_a_main_hall():
+    court = shapely.box(121.0, 25.0, 121.0006, 25.0005)  # 約 60×55 m
+    segs = roof_segments(court, "temple")
+    assert 5 <= len(segs) <= MAX_SEGS and len(segs[0][0]) == 2  # 廂房是中間挖空的一圈
+    assert max(z1 for _, _, z1 in segs) > 10  # 正殿最高
+    assert roof_segments(court, "temple", floors=5) is None  # 五層的是大樓型廟宇，照樓層畫
+
+
+@pytest.mark.parametrize("name, kind", [("某市立棒球場", "stadium"), ("某縣立體育場", "stadium"), ("某國小風雨球場", "arena"), ("某鎮體育館", "arena"),
+                                        ("某某高爾夫球場", None), ("民航局網球場", None), ("運動場看台", None)])
+def test_sports_venues(name, kind):
+    assert roof_kind(name, "yes", None, None, None) == kind
+
+
+def test_arena_only_replaces_unknown_heights():
+    gym = shapely.box(121.0, 25.0, 121.0005, 25.0004)
+    segs = roof_segments(gym, "arena")
+    assert segs[0][2] == 8 and segs[-1][2] > 9
+    assert roof_segments(gym, "arena", floors=4) is None and roof_segments(gym, "arena", height=20) is None
+
+
+def test_stadium_needs_a_field_sized_outline():
+    assert roof_segments(shapely.box(121.0, 25.0, 121.0018, 25.0016), "stadium")
+    assert roof_segments(shapely.box(121.0, 25.0, 121.0005, 25.0004), "stadium") is None
