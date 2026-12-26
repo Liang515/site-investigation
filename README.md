@@ -99,7 +99,7 @@ uv run pytest -q
 
 臺北市實價週報：`uv run python -m sitefloor.trades taipei_weekly`（每次另存一份快照到 `data/raw/tp_weekly/`，累積後去重；要每週跑才會累積）。
 
-立體外型：地標的手工模型在 `sitefloor/models.py`、`sitefloor/landmark_models.py`、`sitefloor/landmark_models_more.py`（位置對照國土測繪中心正射影像）；廟宇、教堂、城門、燈塔、寶塔、球場看台、體育館和 OSM 標了 `roof:shape` 的建物由 `sitefloor/roofs.py` 自動加屋頂（類型存在 `osm_buildings.roof`，建庫時判斷）。沒有公開尺寸的部分是對照實景照的估計或類型常見比例，不是量測值。
+立體外型：地標的手工模型在 `sitefloor/models.py`、`sitefloor/landmark_models.py`、`sitefloor/landmark_models_more.py`（位置對照國土測繪中心正射影像）；古厝、書院、日式官舍等小型古蹟的斜屋頂列在 `sitefloor/landmark_roofs.py`（只換外型，樓層照一般建物）；廟宇、教堂、城門、燈塔、寶塔、球場看台、體育館和 OSM 標了 `roof:shape` 的建物由 `sitefloor/roofs.py` 自動加屋頂（類型存在 `osm_buildings.roof`，建庫時判斷）。沒有公開尺寸的部分是對照實景照的估計或類型常見比例，不是量測值。
 
 地標使用執照：`uv run python -m sitefloor.permit_api`（全國建管系統開放介接，臺中、桃園、基隆、宜蘭、南投、花蓮、新竹市、新竹縣；慢，約 1–2 小時，可中斷續跑），結果在 `curated/landmark_permits.csv`，不在每週更新裡。
 
