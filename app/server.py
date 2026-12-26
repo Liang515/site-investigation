@@ -33,6 +33,7 @@ from sitefloor import lookup as lookup_mod
 from sitefloor.address import parse
 from sitefloor.areas import PERMIT_COUNTIES, permit_total
 from sitefloor.db import connect
+from sitefloor.landmark_roofs import PITCHED
 from sitefloor.lookup import (
     COLUMNS,
     RISK_HAZARDS,
@@ -933,7 +934,12 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
                 feats.append(_feature_json(len(feats), shapely.to_geojson(inner_tower(g)), uid=u, floors=f,
                                            h=extrude_height(f, h), base=low, name=name, src="osm"))
             continue
-        if u in roofs and u not in parts and (segs := roof_segments(g, roofs[u], None if u in real_h else f, real_h.get(u) or h)):
+        segs = None
+        if u in PITCHED and u not in parts:
+            segs = PITCHED[u](g)
+        elif u in roofs and u not in parts:
+            segs = roof_segments(g, roofs[u], None if u in real_h else f, real_h.get(u) or h)
+        if segs:
             for ring, z0, z1 in segs:
                 feats.append(_feature_json(len(feats), _ring_json(ring), uid=u, floors=f, h=round(z1, 2), base=round(z0, 2),
                                            ht=real_h.get(u) or h, name=name, src="roof"))

@@ -6,9 +6,11 @@ from sitefloor.landmark_models import MODELS as SECOND
 from sitefloor.landmark_models import china_steel_hq, pagoda, tiers
 from sitefloor.landmark_models_more import MODELS as THIRD
 from sitefloor.landmark_models_more import Site, blocks
+from sitefloor.landmark_roofs import PITCHED as ROOFS
+from sitefloor.landmark_roofs import pitched
 from sitefloor.shapes import _meters, bowl
 
-MODELS = {**SECOND, **THIRD}
+MODELS = {**SECOND, **THIRD, **ROOFS}
 
 SITE = shapely.box(121.5, 25.0, 121.5008, 25.0005)  # 約 81×55 m
 
@@ -36,7 +38,7 @@ def test_known_heights():
 
 
 def test_no_landmark_is_defined_twice():
-    assert not set(SECOND) & set(THIRD)
+    assert len(MODELS) == len(SECOND) + len(THIRD) + len(ROOFS)
 
 
 def test_blocks_follow_the_turned_site_and_stay_inside():
@@ -53,3 +55,20 @@ def test_stadium_keeps_the_field_empty():
     assert [z1 for _, _, z1 in segs] == sorted((z1 for _, _, z1 in segs), reverse=True)  # 越往場內越低
     assert not any(shapely.Polygon(r[0], r[1:]).contains(field.centroid) for r, _, _ in segs)
     assert Site(field).length > 150
+
+
+def test_pitched_roof_keeps_every_block_and_courtyard():
+    """分成好幾塊的院落每塊都要有屋頂；有中庭的不能把中庭蓋掉。"""
+    ring = SITE.difference(shapely.box(121.5003, 25.0002, 121.5005, 25.0003))
+    two = shapely.MultiPolygon([ring, shapely.box(121.501, 25.0, 121.5012, 25.0005)])
+    segs = pitched(4)(two)
+    walls = [s for s in segs if s[1] == 0]
+    assert len(walls) == 2 and len(walls[0][0]) == 2
+    assert len(segs) == 8 and max(z1 for *_, z1 in segs) < 8
+
+
+def test_pitched_houses_are_not_landmark_models():
+    """只換屋頂的小建物不算手工地標：點選卡片仍可用附近門牌推估樓層。"""
+    from sitefloor.models import MODELS as ALL
+
+    assert not set(ROOFS) & set(ALL)

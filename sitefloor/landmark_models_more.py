@@ -81,14 +81,32 @@ def polys(base: float, parts: list[tuple[list, float, float]]):
     return make
 
 
-def courtyard(top: float, *, box: tuple | None = None, disc: tuple | None = None):
+def courtyard(top: float, *holes: tuple):
     """OSM 外框沒挖洞、實際中間是天井的：外框扣掉長方形 (x0,x1,y0,y1) 或圓 (x,y,半徑 m)。"""
 
     def make(g) -> Segs:
         s = Site(g)
-        return s.seg(s.shape.difference(s.box(*box) if box else s.disc(*disc)), 0, top)
+        shape = s.shape
+        for h in holes:
+            shape = shape.difference(s.box(*h) if len(h) == 4 else s.disc(*h))
+        return s.seg(shape, 0, top)
 
     return make
+
+
+def rampart(top: float, width: float):
+    """砲台：外圍一圈厚牆，中間是空的營區。"""
+
+    def make(g) -> Segs:
+        s = Site(g)
+        return s.seg(s.shape.difference(s.shape.buffer(-width, join_style="mitre")), 0, top)
+
+    return make
+
+
+def join(*makers):
+    """幾種做法疊在一起。"""
+    return lambda g: [seg for mk in makers for seg in mk(g)]
 
 
 def dome_discs(x: float, y: float, r: float, z0: float, z1: float, n: int = 4) -> list[tuple]:
@@ -423,11 +441,29 @@ MODELS = {
     "osm:1051242896": blocks(10, [(0, 1, 0, 0.66, 10, 40)]),  # 臺大公共衛生學院
     "osm:257584197": blocks(22, [(0.25, 1, 0.05, 1, 22, 95)]),  # 新竹國賓大飯店
     "osm:817293595": blocks(28, [(0, 0.28, 0, 1, 28, 80)]),  # 潔西艾美酒店
-    "osm:1066079247": courtyard(38, disc=(0.72, 0.78, 20)),  # 臺北大直英迪格酒店：圓形天井
-    "osm:r7163162": courtyard(40, box=(0.15, 0.6, 0.37, 0.69)),  # 桃園地檢署
+    "osm:1066079247": courtyard(38, (0.72, 0.78, 20)),  # 臺北大直英迪格酒店：圓形天井
+    "osm:r7163162": courtyard(40, (0.15, 0.6, 0.37, 0.69)),  # 桃園地檢署
     "osm:751100005": blocks(14, [(0, 1, 0, 0.42, 14, 50)]),  # 臺北時代寓所
     "osm:r20360909": blocks(20, [(0.22, 0.47, 0.5, 1, 20, 48), (0, 0.2, 0, 0.53, 20, 48), (0.52, 0.7, 0, 0.53, 20, 48), (0.2, 0.52, 0.28, 0.5, 20, 48)]),  # 成大醫院
     "osm:309155294": blocks(26, [(0, 0.98, 0.55, 1, 26, 50)]),  # 臺北寒舍艾美酒店
+    # ── 逐棟對空照圖補的：圓頂、天井、砲台 ──
+    "osm:255990927": blocks(24, [], [(0.5, 0.66, 21, 24, 148)]),  # 臺南大遠百與飯店：圓柱塔樓
+    "osm:912474281": blocks(38, [], [(0.12, 0.4, 13, 38, 43), (0.26, 0.17, 12, 38, 43), (0.79, 0.5, 31, 38, 44)]),  # 遠東百貨竹北店：三個圓形量體
+    "osm:1009409905": blocks(30, [], dome_discs(0.56, 0.67, 36, 30, 42, 4)),  # Mitsui Shopping Park LaLaport 南港：圓頂
+    "osm:296618643": courtyard(28, (0.16, 0.45, 0.25, 0.72)),  # 臺灣橋頭地方法院：中庭
+    "osm:529189697": courtyard(30, (0.42, 0.8, 0.28, 0.82)),  # 音律電資大樓：中庭
+    "osm:498084272": blocks(28, [], [(0.5, 0.53, 27, 28, 38)]),  # 臺灣彰化地方法院：圓環
+    "osm:205718360": blocks(20, [], dome_discs(0.16, 0.5, 9, 20, 27, 3)),  # 臺南市議會：圓頂
+    "osm:288586013": blocks(11, [], [(0.6, 0.57, 17, 11, 18)]),  # 新竹市文化局演藝廳
+    "osm:424969824": blocks(11, [], dome_discs(0.26, 0.49, 13, 11, 17, 3)),  # 花蓮縣議會：圓頂
+    "osm:569913342": blocks(11, [], dome_discs(0.17, 0.5, 4.5, 11, 17, 3)),  # 臺中市役所：轉角圓頂
+    "osm:317318073": join(courtyard(14, (0.5, 0.5, 12)), blocks(0, [], [(0.5, 0.5, 8, 0, 9)])),  # 客家圓樓：環形土樓
+    "osm:415670717": stack(10, [(0.94, 0.94, 18), (0.86, 0.86, 28)]),  # 台塑企業文物館
+    "osm:973324645": lambda g: dome_roof(g, 8, 17, 27, 6),  # 高雄市美濃運動中心：圓頂
+    "osm:120683728": blocks(0, hall(0, 1, 0, 1, 18, 28)),  # 高雄圓山大飯店：宮殿式屋頂
+    "osm:203997455": blocks(4.5, [], [(0.5, 0.5, 2.2, 4.5, 12)]),  # 原臺南測候所：中央風力塔
+    "osm:28526249": rampart(5, 7),  # 旗後砲台
+    "osm:495110461": rampart(4, 14),  # 西嶼東臺
     # ── 佛光山佛陀紀念館 ──
     "osm:1134404757": big_buddha,
     "osm:1134404747": blocks(12, [(0.05, 0.82, 0.1, 0.9, 12, 17), (0.14, 0.72, 0.19, 0.8, 17, 23), (0.24, 0.62, 0.3, 0.69, 23, 29)],  # 本館：中央覆缽塔、四角小塔
