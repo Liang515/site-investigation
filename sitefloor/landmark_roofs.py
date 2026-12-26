@@ -9992,6 +9992,43 @@ SHAPES = {
     "osm:238733260": lambda g: dome_roof(g, 5, 9.2, 8.3, 4),  # 天主堂
     "osm:1044438375": lambda g: dome_roof(g, 16.0, 19.9, 7.9, 4),  # 僧伽塔
     "osm:1194662221": lambda g: dome_roof(g, 5, 8.9, 7.8, 4),  # 牛挑灣教會
+    "osm:986529679": lambda g: dome_roof(g, 5, 10, 19.8, 4),  # 工藝產業館
+    "osm:568878494": lambda g: dome_roof(g, 5, 14.3, 18.7, 4),  # 彩虹劇場
+    "osm:679845332": lambda g: dome_roof(g, 5, 11.5, 13.0, 4),  # 教職員宿舍
+    "osm:308498239": lambda g: dome_roof(g, 5, 11.5, 13.0, 4),  # 百勝雨備場
+    "osm:842285600": lambda g: dome_roof(g, 5, 10.9, 11.7, 4),  # 伊達斯廳
+    "osm:285686080": lambda g: dome_roof(g, 5, 10.2, 10.4, 4),  # 行政大樓
+    "osm:165958490": lambda g: dome_roof(g, 5, 10.0, 10.0, 4),  # 餐廳
+    "osm:954450424": lambda g: dome_roof(g, 5, 10.0, 10.0, 4),  # 誠樸樓
+    "osm:701953139": lambda g: dome_roof(g, 5, 8.6, 7.1, 4),  # 靈霄寶殿
+    "osm:318334947": lambda g: dome_roof(g, 5, 8.5, 7.1, 4),  # 彰化縣公教退休人員協會
+    "osm:680036705": lambda g: dome_roof(g, 5, 8.5, 7.1, 4),  # 竹穹惜水
+    "osm:948058503": lambda g: dome_roof(g, 5, 8.4, 6.9, 4),  # 崎頂社區活動中心
+    "osm:1507717565": lambda g: dome_roof(g, 9.6, 13.0, 6.8, 4),  # 水力旋轉屋
+    "osm:519481850": lambda g: dome_roof(g, 5, 8.3, 6.6, 4),  # 飛碟屋民宿
+    "osm:831777316": lambda g: dome_roof(g, 5, 7.7, 5.4, 4),  # 水仨栠
+    "osm:279050151": lambda g: dome_roof(g, 5, 7.4, 4.8, 4),  # 成功亭
+    "osm:357338896": lambda g: dome_roof(g, 6.4, 8.8, 4.8, 4),  # 觀賞亭
+    "osm:448622209": lambda g: dome_roof(g, 3, 5.2, 4.4, 4),  # 集賢閣
+    "osm:1385569974": lambda g: dome_roof(g, 3, 5.2, 4.3, 4),  # 金爐
+    "osm:677440810": lambda g: dome_roof(g, 3, 5.0, 4.0, 4),  # 觀雲樓
+    "osm:379852386": lambda g: dome_roof(g, 3, 5.0, 3.9, 4),  # 江雨亭
+    "osm:337023338": lambda g: dome_roof(g, 3, 4.8, 3.5, 4),  # 大潛亭
+    "osm:336982472": lambda g: dome_roof(g, 3, 4.8, 3.5, 4),  # 劍菊亭
+    "osm:337023337": lambda g: dome_roof(g, 3, 4.8, 3.5, 4),  # 大木亭
+    "osm:337023339": lambda g: dome_roof(g, 3, 4.7, 3.5, 4),  # 滄海亭
+    "osm:1085506789": lambda g: dome_roof(g, 3, 4.6, 3.2, 4),  # 金爐
+    "osm:1188571864": lambda g: dome_roof(g, 3, 4.5, 3.0, 4),  # 金亭
+    "osm:1244635903": lambda g: dome_roof(g, 3, 4.5, 3.0, 4),  # 禮端亭
+    "osm:1244635904": lambda g: dome_roof(g, 3, 4.5, 3.0, 4),  # 獅子亭
+    "osm:1082262764": lambda g: dome_roof(g, 3, 4.4, 2.9, 4),  # 天廬亭
+    "osm:1082262765": lambda g: dome_roof(g, 3, 4.4, 2.9, 4),  # 天梨亭
+    "osm:967412973": lambda g: dome_roof(g, 3, 4.4, 2.8, 4),  # 清風亭
+    "osm:1379107677": lambda g: dome_roof(g, 3, 4.3, 2.6, 4),  # 金亭
+    "osm:1292754280": lambda g: dome_roof(g, 3, 4.1, 2.2, 4),  # 程門亭
+    "osm:1191835778": lambda g: dome_roof(g, 3, 4.1, 2.2, 4),  # 金亭
+    "osm:353643705": courtyard(4, (0.32, 0.63, 0.18, 0.49)),  # 愛德幼稚園圓形教室
+    "osm:387311801": courtyard(4, (0.27, 0.66, 0.35, 0.83)),  # 竹探館
 }
 
 PITCHED = {
