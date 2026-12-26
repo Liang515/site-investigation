@@ -55,12 +55,12 @@ def with_courts(wall: float, *holes: tuple[float, float, float, float]):
         import shapely
 
         s = Site(g)
-        shape, courts = s.shape, [s.box(*h) for h in holes]
-        own = sum(shapely.Polygon(r).area for p in getattr(shape, "geoms", [shape]) for r in p.interiors)
-        # 外框自己就挖好天井的以外框為準；再挖一次位置對不準，會把旁邊的廂房切斷
-        if own < 0.4 * sum(c.area for c in courts):
-            for c in courts:
-                shape = shape.difference(c)
+        shape = s.shape
+        own = [shapely.Polygon(r) for p in getattr(shape, "geoms", [shape]) for r in p.interiors]
+        for court in (s.box(*h) for h in holes):
+            # 外框自己就挖好的天井以外框為準；再挖一次位置對不準，會把旁邊的廂房切斷
+            if sum(o.area for o in own if o.intersects(court)) < 0.4 * court.area:
+                shape = shape.difference(court)
         return [seg for ring, _, _ in s.seg(shape, 0, wall) for seg in pitched(wall)(shapely.Polygon(ring[0], ring[1:]))]
 
     return make
