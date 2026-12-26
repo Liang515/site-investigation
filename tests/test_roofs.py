@@ -69,7 +69,8 @@ def test_large_temple_court_has_wings_and_a_main_hall():
 
 
 @pytest.mark.parametrize("name, kind", [("某市立棒球場", "stadium"), ("某縣立體育場", "stadium"), ("某國小風雨球場", "arena"), ("某鎮體育館", "arena"),
-                                        ("某某高爾夫球場", None), ("民航局網球場", None), ("運動場看台", None)])
+                                        ("某某高爾夫球場", None), ("民航局網球場", None), ("運動場看台", None), ("某公園室外游泳池", None),
+                                        ("某區室內溫水游泳池", "arena"), ("某區溫水游泳池", "arena")])
 def test_sports_venues(name, kind):
     assert roof_kind(name, "yes", None, None, None) == kind
 
@@ -84,3 +85,8 @@ def test_arena_only_replaces_unknown_heights():
 def test_stadium_needs_a_field_sized_outline():
     assert roof_segments(shapely.box(121.0, 25.0, 121.0018, 25.0016), "stadium")
     assert roof_segments(shapely.box(121.0, 25.0, 121.0005, 25.0004), "stadium") is None
+
+
+def test_flat_roof_tag_wins_over_pagoda():
+    assert roof_kind(None, "pagoda", None, None, "flat") is None
+    assert roof_kind(None, "pagoda", None, None, None) == "pagoda"

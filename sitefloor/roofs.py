@@ -29,7 +29,7 @@ OSM_SHAPES = {"gabled": "gabled", "hipped": "hipped", "half-hipped": "hipped", "
 _TEMPLE = re.compile(r"(宮|廟|寺|祠|殿|壇|岩|巖|禪院|精舍)$")
 _GATE = re.compile(r"(城門|迎曦門|兌悅門|靖波門|[府城].{0,4}門|^[東西南北]門(樓)?$)")
 _STADIUM = re.compile(r"(棒球場|棒主球場|棒副球場|田徑場|體育場)$")
-_ARENA = re.compile(r"(體育館|巨蛋|風雨[籃排]?球場|室內[籃排網]?球場|[室溫].{0,2}游泳[池館]|游泳館)$")
+_ARENA = re.compile(r"(體育館|巨蛋|風雨[籃排]?球場|室內[籃排網]?球場|(室內|溫水)游泳[池館]|游泳館)$")
 _NOT_TEMPLE = re.compile(r"辦公|香客|停車|廁|餐|宿舍|活動中心|大樓|納骨|金爐|戲臺|戲台")
 
 
@@ -39,10 +39,10 @@ def roof_kind(name, building, amenity, religion, roof_shape, man_made=None) -> s
     religion = religion if isinstance(religion, str) else None  # pandas 的 NaN
     if man_made == "lighthouse" or building == "lighthouse" or name.endswith("燈塔"):
         return "lighthouse"
-    if building == "pagoda":
-        return "pagoda"
     if roof_shape == "flat":
         return None
+    if building == "pagoda":
+        return "pagoda"
     if roof_shape in OSM_SHAPES:
         return OSM_SHAPES[roof_shape]
     if _GATE.search(name) and not _TEMPLE.search(name) and building in ("yes", "gate", "city_gate", "historic", "gatehouse", "public"):
