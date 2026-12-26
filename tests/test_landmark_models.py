@@ -7,7 +7,14 @@ from sitefloor.landmark_models import china_steel_hq, pagoda, tiers
 from sitefloor.landmark_models_more import MODELS as THIRD
 from sitefloor.landmark_models_more import Site, blocks
 from sitefloor.landmark_roofs import PITCHED as ROOFS
-from sitefloor.landmark_roofs import flat, grandstand, pitched, with_courts
+from sitefloor.landmark_roofs import (
+    arch,
+    flat,
+    grandstand,
+    lighthouse,
+    pitched,
+    with_courts,
+)
 from sitefloor.shapes import _meters, bowl
 
 FLAT = {uid for uid, make in ROOFS.items() if make is flat}
@@ -36,6 +43,18 @@ def test_tiers_follow_the_long_side_of_a_turned_site():
 def test_known_heights():
     assert pagoda(SITE, 46, 8)[-1][2] == 46
     assert china_steel_hq(SITE)[-1][2] == 135
+
+
+def test_arch_can_be_walked_under_and_stays_low():
+    gate = shapely.box(121.5, 25.0, 121.50012, 25.00003)  # 約 12×3 m
+    segs = arch(gate)
+    ground = shapely.unary_union([shapely.Polygon(r[0]) for r, z0, _ in segs if z0 == 0])
+    assert len(ground.geoms) == 4 and not ground.contains(gate.centroid)  # 只有四根柱子落地，中間空的
+    assert 5 <= max(z1 for *_, z1 in segs) <= 11
+
+
+def test_lighthouse_height_is_the_published_one():
+    assert lighthouse(39.9)(SITE)[-1][2] == pytest.approx(39.9)
 
 
 def test_no_landmark_is_defined_twice():
