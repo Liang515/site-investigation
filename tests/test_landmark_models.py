@@ -169,3 +169,64 @@ def test_city_outline_keeps_the_roof_shape():
     assert max(z for *_, z in city_roof(g, None, [("osm:auto", "temple", g, 20)])) == pytest.approx(20, abs=0.5)  # 沒有樓層才用 OSM 高度
     segs = city_roof(g, 1, [("osm:auto", "temple", g, 20)])
     assert len(segs) > 1 and 3.2 < max(z for *_, z in segs) < 20
+
+
+def _rect(w, h):
+    import shapely
+
+    d = 111_320
+    return shapely.box(121, 24, 121 + w / d / 0.9135, 24 + h / d)
+
+
+def test_涼亭是細柱撐屋頂_中間是空的():
+    import shapely
+
+    from sitefloor.landmark_roofs import pavilion
+
+    g = shapely.MultiPolygon([_rect(6, 6)])
+    segs = pavilion(g)
+    low = [shapely.Polygon(r[0]) for r, z0, _ in segs if z0 == 0]
+    assert len(low) == 4 and sum(p.area for p in low) < g.area * 0.05
+    assert not any(p.contains(g.centroid) for p in low)
+    eave = min(z0 for _, z0, _ in segs if z0 > 0)
+    assert shapely.Polygon(next(r[0] for r, z0, _ in segs if z0 == eave)).area > g.area * 0.95
+    assert len(pavilion(shapely.Point(121, 24).buffer(0.00004, quad_segs=16))) <= 16  # 圓亭不會長出幾十根柱子
+
+
+def test_煙囪往上收細_高度照給的數字():
+    import shapely
+
+    from sitefloor.landmark_roofs import chimney
+
+    segs = chimney(150)(_rect(13, 13))
+    areas = [shapely.Polygon(r[0]).area for r, *_ in segs]
+    assert areas == sorted(areas, reverse=True) and areas[-1] < areas[0] * 0.5
+    assert max(z1 for *_, z1 in segs) == 150
+
+
+def test_神像與孤棚不是一整塊():
+    import shapely
+
+    from sitefloor.landmark_roofs import pole_stage, statue
+
+    g = _rect(20, 20)
+    segs = statue(4, 28.8, 10)(g)
+    assert max(z1 for *_, z1 in segs) == 28.8
+    assert all(shapely.Polygon(r[0]).area < g.area * 0.3 for r, z0, _ in segs if z0 >= 4)
+    poles = pole_stage(23)(g)
+    assert len(poles) == 25 and sum(shapely.Polygon(r[0]).area for r, *_ in poles) < g.area * 0.1
+
+
+def test_立在廠房裡的煙囪不會被當成重複外框():
+    import shapely
+
+    from sitefloor.landmark_roofs import STANDING
+    from sitefloor.render import resolve_overlaps
+
+    plant, stack = _rect(60, 40), _rect(6, 6)
+    uid = next(iter(STANDING))
+    osm = [("osm:plant", 4, None, None, plant), (uid, None, None, None, shapely.MultiPolygon([stack]))]
+    assert 1 in resolve_overlaps(osm, [], set(), set(), "tp")[1]  # 一般樓層未知的小外框照舊不畫
+    assert 1 not in resolve_overlaps(osm, [], set(STANDING), set(), "tp")[1]
+    block = [("osm:yard", None, None, None, plant), osm[1]]
+    assert 1 not in resolve_overlaps(block, [], set(STANDING), set(), "tp")[1]

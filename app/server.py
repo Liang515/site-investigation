@@ -33,7 +33,7 @@ from sitefloor import lookup as lookup_mod
 from sitefloor.address import parse
 from sitefloor.areas import PERMIT_COUNTIES, permit_total
 from sitefloor.db import connect
-from sitefloor.landmark_roofs import PITCHED, city_roof
+from sitefloor.landmark_roofs import PITCHED, STANDING, city_roof
 from sitefloor.lookup import (
     COLUMNS,
     RISK_HAZARDS,
@@ -870,7 +870,7 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
         levels = {r[0]: r[9] for r in rows if r[9] is not None}
         roofs = {r[0]: r[10] for r in rows if r[10]}
     podium = podiums(osm, levels, trusted | set(real_h) | part_parents(_cur()))  # 大外框只是裙樓、樓層卻是塔樓的
-    city, drop_osm = resolve_overlaps(with_podium_floors(osm, podium), city_rows, set(MODELS), trusted, TP_PERMIT_SOURCE, osm_only, confirmed)
+    city, drop_osm = resolve_overlaps(with_podium_floors(osm, podium), city_rows, set(MODELS) | STANDING, trusted, TP_PERMIT_SOURCE, osm_only, confirmed)
     city = [c for c in city if c[0] in seen]  # 範圍外的到這裡只剩判斷用途，不畫
     shaped = [(o[0], roofs.get(o[0]), o[4], real_h.get(o[0]) or o[2]) for i, o in enumerate(osm)
               if i in drop_osm and (o[0] in PITCHED or o[0] in roofs)]  # 被市府外框取代、但有屋頂外型的
