@@ -33,7 +33,7 @@ from sitefloor import lookup as lookup_mod
 from sitefloor.address import parse
 from sitefloor.areas import PERMIT_COUNTIES, permit_total
 from sitefloor.db import connect
-from sitefloor.landmark_roofs import PITCHED
+from sitefloor.landmark_roofs import PITCHED, city_roof
 from sitefloor.lookup import (
     COLUMNS,
     RISK_HAZARDS,
@@ -872,6 +872,8 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
     podium = podiums(osm, levels, trusted | set(real_h) | part_parents(_cur()))  # 大外框只是裙樓、樓層卻是塔樓的
     city, drop_osm = resolve_overlaps(with_podium_floors(osm, podium), city_rows, set(MODELS), trusted, TP_PERMIT_SOURCE, osm_only, confirmed)
     city = [c for c in city if c[0] in seen]  # 範圍外的到這裡只剩判斷用途，不畫
+    shaped = [(o[0], roofs.get(o[0]), o[4]) for i, o in enumerate(osm)
+              if i in drop_osm and (o[0] in PITCHED or o[0] in roofs)]  # 被市府外框取代、但有屋頂外型的
     drop_osm = set(drop_osm) | set(range(n_osm, len(osm)))
     names = _hover_names(_cur(), box, [o[0] for i, o in enumerate(osm) if i not in drop_osm and not o[3]])
     fixed = _uid_names(_cur(), [o[0] for o in osm] + [r[0] for r in city_rows])  # 別名表直接指定的優先
@@ -957,6 +959,11 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
             best = max(hit, default=None)
             if best and best[0] >= 0.3 * g.area and best[0] >= 0.5 * min(g.area, named_osm[best[1]][1].area):
                 cname = named_osm[best[1]][0]
+        if segs := city_roof(g, f, shaped):
+            for ring, z0, z1 in segs:
+                feats.append(_feature_json(len(feats), _ring_json(ring), uid=u, floors=f, h=round(z1, 2), base=round(z0, 2),
+                                           ht=f * FLOOR_M if f else None, name=cname, src="roof"))
+            continue
         feats.append(_feature_json(len(feats), shapely.to_geojson(g), uid=u, floors=f,
                                    h=f * FLOOR_M if f else None, name=cname, src="city"))
     # 沒有任何外框的門牌：有實價總樓層就畫成小方柱

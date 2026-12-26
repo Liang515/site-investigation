@@ -96,3 +96,25 @@ def test_stands_slope_down_when_the_field_is_already_cut_out():
     segs = grandstand(14, 6)(SITE.difference(field))
     assert [round(z1, 1) for *_, z1 in segs] == [14, 9.3, 4.7]
     assert not any(shapely.Polygon(r[0], r[1:]).contains(SITE.centroid) for r, *_ in segs)
+
+
+def test_city_outline_keeps_the_roof_shape():
+    """市府外框取代 OSM 外框時：同一棟才沿用外型，樓層已知就不比樓層矮。"""
+    from shapely.affinity import translate
+
+    from sitefloor.landmark_roofs import PITCHED, city_roof
+
+    g = shapely.box(121.5, 25.0, 121.5003, 25.0002)
+    uid = next(iter(PITCHED))
+    original = PITCHED[uid]
+    PITCHED[uid] = lambda g: [([list(g.exterior.coords)], 0, 4), ([list(g.exterior.coords)], 4, 8)]
+    try:
+        assert max(z for *_, z in city_roof(g, None, [(uid, None, g)])) == 8
+        assert max(z for *_, z in city_roof(g, 2, [(uid, None, g)])) == 8
+        assert max(z for *_, z in city_roof(g, 5, [(uid, None, g)])) == 16
+        assert city_roof(g, 5, [(uid, None, translate(g, 0.0002))]) is None
+        assert city_roof(g, 5, []) is None
+    finally:
+        PITCHED[uid] = original
+    segs = city_roof(g, 1, [("osm:auto", "temple", g)])
+    assert len(segs) > 1 and max(z for *_, z in segs) > 3.2
