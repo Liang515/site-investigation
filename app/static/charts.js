@@ -250,7 +250,11 @@ const escHtml = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<
 function watchWidth(host, draw) {
   host._ro?.disconnect();
   let w = host.clientWidth;
-  host._ro = new ResizeObserver(() => { if (Math.abs(host.clientWidth - w) > 4) { w = host.clientWidth; draw(); } });
+  host._ro = new ResizeObserver(() => {
+    // 圖表已從頁面移除（查下一筆時整張卡片被換掉）：移除時寬度變 0 會觸發這裡，停止監看，否則舊圖表一直留在記憶體
+    if (!host.isConnected) { clearChart(host); return; }
+    if (Math.abs(host.clientWidth - w) > 4) { w = host.clientWidth; draw(); }
+  });
   host._ro.observe(host);
 }
 
