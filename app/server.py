@@ -737,6 +737,11 @@ def _has_table(name: str) -> bool:
 MAX_BLDG_SPAN = 0.25  # 建物圖層的畫面範圍上限（度）；前端 zoom 15.5 以上才請求，正常畫面遠小於此
 
 
+def _city_geo() -> str:
+    """市府建物圖的外框在哪張表：部署檔另存依位置排序的 bldg_geo（buildings 不含外框）；直接讀資料庫時就是 buildings。"""
+    return "bldg_geo" if _has_table("bldg_geo") else "buildings"
+
+
 def _parse_bbox(bbox: str, span: float) -> tuple[float, float, float, float] | None:
     """解析 minlon,minlat,maxlon,maxlat。格式錯誤回 400；範圍顛倒、非有限數或超過 span 度回 None（呼叫端回空集合）。"""
     try:
@@ -847,7 +852,7 @@ def api_buildings(bbox: str = Query(..., description="minlon,minlat,maxlon,maxla
     roofs: dict[str, str] = {}
     # 同建照的附屬小外框：套繪圖記的是整張建照的最高樓層，不是它自己的，當成樓層未知（畫成矮的一層）
     annex = "coalesce(annex, false)" if _has_column("buildings", "annex") else "false"
-    city_sql = f"SELECT uid, CASE WHEN {annex} THEN NULL ELSE floors_above END, source, wkb FROM buildings WHERE {{where}}"
+    city_sql = f"SELECT uid, CASE WHEN {annex} THEN NULL ELSE floors_above END, source, wkb FROM {_city_geo()} WHERE {{where}}"
     in_box = "maxlon >= ? AND minlon <= ? AND maxlat >= ? AND minlat <= ? AND wkb IS NOT NULL"
     rows = _cur().execute(city_sql.format(where=in_box) + f" ORDER BY {big_first} LIMIT {MAX_BUILDINGS + 1}", box).fetchall()
     truncated = len(rows) > MAX_BUILDINGS
@@ -1220,7 +1225,7 @@ def _overlap_city(cur, uid: str) -> list[tuple[float, str, bool]]:
     if not g.area:
         return []
     cands = []
-    for cu, w in cur.execute("""SELECT uid, wkb FROM buildings WHERE wkb IS NOT NULL
+    for cu, w in cur.execute(f"""SELECT uid, wkb FROM {_city_geo()} WHERE wkb IS NOT NULL
                                AND maxlon >= ? AND minlon <= ? AND maxlat >= ? AND minlat <= ?""", r[1:]).fetchall():
         cg = shapely.from_wkb(w)
         a = _inter_area(g, cg) if cg.area else 0
@@ -1252,8 +1257,10 @@ def _overlap_osm_name(cur, uid: str) -> str | None:
     """市府建物外框查不到名稱時，借重疊最多且有名稱的 OSM 建物（和地圖 Hover 同一規則）。"""
     import shapely
 
-    r = cur.execute("""SELECT wkb, minlon, maxlon, minlat, maxlat FROM buildings
-                       WHERE uid = ? AND wkb IS NOT NULL""", [uid]).fetchone()
+    # 先用編號查範圍，再依範圍取外框：兩張表各用自己的排序，不必整張掃
+    r = cur.execute("SELECT minlon, minlat, maxlon, maxlat FROM buildings WHERE uid = ?", [uid]).fetchone()
+    r = r and cur.execute(f"""SELECT wkb, minlon, maxlon, minlat, maxlat FROM {_city_geo()} WHERE wkb IS NOT NULL
+                              AND minlon = ? AND minlat = ? AND maxlon = ? AND maxlat = ? AND uid = ?""", [*r, uid]).fetchone()
     if not r:
         return None
     g = shapely.from_wkb(r[0])

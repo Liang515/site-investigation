@@ -22,7 +22,7 @@ SERVE_DIR = Path(__file__).resolve().parent.parent / "data" / "serve"
 FILE_SIZE = "80MB"
 FLOAT_COLS = {"lon", "lat", "minlon", "minlat", "maxlon", "maxlat"}
 # 外框座標的小數位數：建物 6 位（約 0.1 m）；災害潛勢圖原始解析度數十公尺，5 位（約 1 m）
-WKB_DECIMALS = {"buildings": 6, "osm_buildings": 6, "osm_parts": 6, "hazard_zones": 5}
+WKB_DECIMALS = {"bldg_geo": 6, "osm_buildings": 6, "osm_parts": 6, "hazard_zones": 5}
 
 # 租賃的價格、面積不放上網站（租金＋門牌會指向現任房客），只留樓層等建物資料
 SALE_ONLY = "CASE WHEN kind <> '租賃' THEN \"{c}\" END"
@@ -30,14 +30,23 @@ EXPR = {"trades": {c: SALE_ONLY.format(c=c) for c in ("total_price", "unit_price
                   | {c: "round(" + SALE_ONLY.format(c=c) + ", 1)::FLOAT" for c in ("total_area", "main_area")}}
 
 # 空間表用較小的 row group，讓 bbox 查詢可以跳過更多不相干的區塊
-ROW_GROUP_SIZES = {"buildings": 25000, "osm_buildings": 25000, "hazard_zones": 25000, "pillars": 25000}
+ROW_GROUP_SIZES = {"buildings": 25000, "bldg_geo": 25000, "osm_buildings": 25000, "hazard_zones": 25000, "pillars": 25000}
 # 從現有表額外匯出的檢索用精簡表：輸出目錄名 → 來源表名
-SOURCE_TABLE = {"osm_meta": "osm_buildings"}
+SOURCE_TABLE = {"osm_meta": "osm_buildings", "bldg_geo": "buildings"}
 
 # 表 → (欄位, 排序)；欄位 None＝全部
 TABLES = {
     "addresses": (None, "base, county, town"),
-    "buildings": (None, "uid"),
+    # 不含外框 wkb、依 uid 排序：查地址與點選建物用。外框另存 bldg_geo、依位置排序：地圖依範圍查詢可以跳過不相干的區塊
+    "buildings": (
+        ("uid, county, source, floors_above, floors_below, structure, btype, year, year_kind, lon, lat, "
+         "minlon, minlat, maxlon, maxlat, permit_no, annex"),
+        "uid",
+    ),
+    "bldg_geo": (
+        "uid, source, floors_above, annex, minlon, minlat, maxlon, maxlat, wkb",
+        "floor(minlat / 0.02), floor(minlon / 0.02), minlon, minlat",
+    ),
     "trades": (
         ("county, town, base, floor, total_floors, structure, btype, built_year, trade_date, source, kind, "
          "total_price, unit_price, park_price, note, park_n, bldg_n, total_area, main_area"),

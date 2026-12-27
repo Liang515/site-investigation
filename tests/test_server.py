@@ -860,3 +860,42 @@ def test_overlong_query_is_rejected():
     assert c.get("/api/suggest", params={"q": q}).json() == []
     r = c.get("/api/lookup", params={"q": q})
     assert r.status_code == 400 and "太長" in r.json()["detail"]
+
+
+def test_city_outlines_from_split_table(monkeypatch):
+    """部署檔的 buildings 不含外框：地圖與借名稱都改讀 bldg_geo，結果和沒拆表時一樣。"""
+    import json
+
+    import shapely
+
+    g = shapely.to_wkb(shapely.box(121.501, 25.001, 121.502, 25.002))
+    box = "121.501::DOUBLE AS minlon, 121.502::DOUBLE AS maxlon, 25.001::DOUBLE AS minlat, 25.002::DOUBLE AS maxlat"
+
+    def run(split):
+        con = duckdb.connect()
+        con.execute(f"""CREATE TABLE b AS SELECT 'tp:1' AS uid, 20 AS floors_above, 'city' AS source, {box},
+                        ?::BLOB AS wkb, false AS annex""", [g])
+        con.execute(f"""CREATE TABLE osm_buildings AS SELECT 'osm:1' AS uid, '某館' AS name, NULL::INT AS levels, NULL::INT AS trade_floors,
+                        NULL::INT AS permit_floors, NULL::INT AS curated_floors, NULL::DOUBLE AS curated_height, NULL::DOUBLE AS height,
+                        {box}, ?::BLOB AS wkb""", [g])
+        con.execute("CREATE TABLE addresses (county VARCHAR, town VARCHAR, base VARCHAR, lon DOUBLE, lat DOUBLE, bldg_uid VARCHAR)")
+        con.execute("CREATE TABLE door_osm (county VARCHAR, town VARCHAR, base VARCHAR, osm_uid VARCHAR)")
+        con.execute("CREATE TABLE door_trade (county VARCHAR, town VARCHAR, base VARCHAR, floors INT)")
+        if split:
+            con.execute("CREATE TABLE buildings AS SELECT * EXCLUDE (wkb) FROM b")
+            con.execute("CREATE TABLE bldg_geo AS SELECT * FROM b")
+        else:
+            con.execute("CREATE TABLE buildings AS SELECT * FROM b")
+        monkeypatch.setattr(server, "_cur", con.cursor)
+        server._has_table.cache_clear()
+        server._has_column.cache_clear()
+        feats = json.loads(api_buildings("121.50,25.00,121.51,25.01").body)["features"]
+        return (sorted((f["properties"]["uid"], f["properties"].get("name"), f["properties"]["h"]) for f in feats),
+                server._overlap_osm_name(con.cursor(), "tp:1"), server._overlap_city(con.cursor(), "osm:1"))
+
+    try:
+        assert run(True) == run(False)
+        assert run(True)[1] == "某館" and run(True)[2]
+    finally:
+        server._has_table.cache_clear()
+        server._has_column.cache_clear()

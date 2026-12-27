@@ -18,7 +18,7 @@ from pathlib import Path
 PROD_URL = "https://site-investigation.vercel.app"
 # 依排序欄位查詢的主要表：row group 的值域不能重疊（重疊代表平行寫檔打亂了順序，查詢會變慢）
 # 表 → (欄位, 分格大小)；pillars 依 export 的 floor(lat / 0.02) 分格排序，只檢查緯度帶不倒退
-SORTED = {"addresses": ("base", None), "trades": ("base", None), "door_risk": ("base", None), "pillars": ("lat", 0.02)}
+SORTED = {"addresses": ("base", None), "trades": ("base", None), "door_risk": ("base", None), "pillars": ("lat", 0.02), "bldg_geo": ("minlat", 0.02)}
 
 CASES = {"台北101": 101, "85大樓": 85, "臺北市中山區松江路169號": 17}
 

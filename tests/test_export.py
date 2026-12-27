@@ -46,3 +46,25 @@ def test_export_derived_osm_meta(monkeypatch, tmp_path):
     export.main()
     rows = duckdb.sql(f"SELECT uid, name, levels FROM '{tmp_path / 'serve'}/osm_meta/*.parquet'").fetchall()
     assert rows == [("osm:1", "A", 10), ("osm:2", "B", 5)]
+
+
+def test_export_splits_city_buildings(monkeypatch, tmp_path):
+    """市府建物圖拆成兩張：buildings 依編號排序、不含外框；bldg_geo 只放地圖要的欄位、依位置排序。"""
+    import shapely
+
+    con = duckdb.connect()
+    con.execute("""CREATE TABLE buildings (uid VARCHAR, county VARCHAR, source VARCHAR, floors_above INT, year INT,
+                   minlon DOUBLE, minlat DOUBLE, maxlon DOUBLE, maxlat DOUBLE, wkb BLOB, annex BOOLEAN)""")
+    for uid, x, y in (("tc:1", 121.5, 25.0), ("tc:2", 120.6, 24.1), ("tc:3", 121.5, 25.001)):
+        con.execute("INSERT INTO buildings VALUES (?, '臺中市', 'city', 5, 2000, ?, ?, ?, ?, ?, false)",
+                    [uid, x, y, x + .001, y + .001, shapely.to_wkb(shapely.box(x, y, x + .001, y + .001))])
+    monkeypatch.setattr(export, "connect", lambda: con)
+    monkeypatch.setattr(export, "SERVE_DIR", tmp_path / "serve")
+    monkeypatch.setattr(export, "TABLES", {t: export.TABLES[t] for t in ("buildings", "bldg_geo")})
+    export.main()
+    meta = duckdb.sql(f"SELECT * FROM '{tmp_path}/serve/buildings/*.parquet'")
+    geo = duckdb.sql(f"SELECT * FROM '{tmp_path}/serve/bldg_geo/*.parquet'")
+    assert "wkb" not in meta.columns and {"uid", "year", "minlon", "maxlat", "annex"} <= set(meta.columns)
+    assert set(geo.columns) == {"uid", "source", "floors_above", "annex", "minlon", "minlat", "maxlon", "maxlat", "wkb"}
+    assert [r[0] for r in meta.fetchall()] == ["tc:1", "tc:2", "tc:3"]
+    assert geo.limit(1).fetchall()[0][0] == "tc:2"  # 由南到北

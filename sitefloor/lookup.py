@@ -851,7 +851,7 @@ QUALIFY row_number() OVER (PARTITION BY t.base, t.trade_date, t.floor, round(t.t
                            ORDER BY t.source = '實價登錄' DESC) = 1
     -- 沒寫鄉鎮市區：同縣市不同區都有這個門牌時分不出是哪一區，不列
     AND (d.town <> '' OR count(DISTINCT t.town) OVER (PARTITION BY d.county, d.base) <= 1)
-ORDER BY t.trade_date DESC NULLS LAST, t.base, t.floor
+ORDER BY t.trade_date DESC NULLS LAST, t.base, t.floor, t.total_price
 LIMIT {TRADE_RECORDS_MAX}
 """
 # 舊部署檔缺欄位時依序退回：沒有建物筆數（留空）→ 也沒有面積（留空）→ 連車位個數也沒有（不標車位價格未拆分）
