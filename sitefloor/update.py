@@ -528,7 +528,7 @@ def run_order(sources: set[str], code: list[str]) -> list[str]:
     want = set(code).union(*(NEEDS[k] for k in sources))
     order = [s for s in PIPELINE if s in want]
     if "names" in want and "osm" not in want:  # 名稱表平常由 osm 步驟一起建
-        order.insert(next(i for i, s in enumerate(order) if s in ("stats", "export")), "names")
+        order.insert(next((i for i, s in enumerate(order) if s in ("stats", "export")), len(order)), "names")
     return order
 
 

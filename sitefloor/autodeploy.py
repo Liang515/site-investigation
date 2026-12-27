@@ -136,7 +136,12 @@ def rebuild_steps(files: list[str] | None) -> list[str]:
 
 
 def summary(out: list[str]) -> str:
-    """部署輸出裡值得放進推播的幾行：沒過的測試、部署前檢查結果、錯誤訊息；都沒有時取最後幾行。"""
+    """部署輸出裡值得放進推播的幾行：沒過的測試、部署前檢查結果、錯誤訊息；都沒有時取最後幾行。
+    測試卡住（pytest 的 faulthandler 中止）時，每個執行緒都有幾十行呼叫紀錄，只留專案自己的檔案。"""
+    hung = next((i for i, line in enumerate(out) if line.startswith("Timeout (")), None)
+    if hung is not None:
+        own = [line for line in out[hung + 1:] if line.startswith("  File ") and "/lib/python3" not in line]
+        return "\n".join([out[hung], *own][:12])
     keep = [line for line in out if "部署前檢查" in line or "資料版本" in line or "Error" in line or "失敗" in line
             or line.startswith(("  ", "FAILED ", "ERROR ", "Timeout"))]
     return "\n".join((keep or out)[-12:])
@@ -146,7 +151,10 @@ def deploy() -> tuple[bool, str]:
     """scripts/deploy.sh（測試 → 部署前檢查 → 部署 → 刪舊版本）；回傳（成功與否, 輸出最後幾行）。"""
     r = subprocess.run(["zsh", str(ROOT / "scripts" / "deploy.sh")], cwd=ROOT, capture_output=True, text=True,
                        check=False)
-    return r.returncode == 0, summary([line for line in (r.stdout + r.stderr).splitlines() if line.strip()])
+    out = f"{r.stdout}\n{r.stderr}"
+    if r.returncode != 0:
+        print(out)  # 推播只有摘要；完整輸出留在排程的紀錄檔
+    return r.returncode == 0, summary([line for line in out.splitlines() if line.strip()])
 
 
 def deploy_and_record() -> tuple[bool, str]:

@@ -166,3 +166,22 @@ def test_deploy_summary_shows_failed_tests():
     """測試沒過時，推播內容要看得到是哪個測試。"""
     out = ["....F", "E  assert 1 == 2", "FAILED tests/test_x.py::test_y - boom", "1 failed, 9 passed in 1s"]
     assert "test_x.py::test_y" in autodeploy.summary(out) and "assert" not in autodeploy.summary(out)
+
+
+def test_deploy_summary_shows_where_a_test_hung():
+    """測試卡住時 faulthandler 會列出每個執行緒的幾十行呼叫紀錄：只留專案自己的檔案，看得出卡在哪個測試。"""
+    lib = ['  File "/x/.venv/lib/python3.12/site-packages/pluggy/_manager.py", line 183 in _hookexec'] * 30
+    other = ["Thread 0x1 (most recent call first):", *['  File "/py/lib/python3.12/threading.py", line 1012 in run'] * 15]
+    out = ["....", "Timeout (0:02:00)!", *other, "Thread 0x2 (most recent call first):",
+           '  File "/py/lib/python3.12/subprocess.py", line 550 in run',
+           '  File "/x/tests/test_smoke.py", line 13 in test_parquet_smoke', *lib]
+    got = autodeploy.summary(out)
+    assert got.startswith("Timeout") and "test_smoke.py" in got and "pluggy" not in got and "threading" not in got
+
+
+def test_failed_deploy_keeps_full_output(monkeypatch, capsys):
+    """推播只放摘要；失敗時完整輸出要留在排程的紀錄檔。"""
+    monkeypatch.setattr(autodeploy.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 1, "第一行\nFAILED t.py::x", "細節"))
+    ok, tail = autodeploy.deploy()
+    printed = capsys.readouterr().out
+    assert not ok and tail == "FAILED t.py::x" and "第一行" in printed and "細節" in printed
