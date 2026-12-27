@@ -9,3 +9,14 @@ tests/
 scripts/
 docs/
 data/db/
+# 函式用不到、也不該離開本機的：推播設定、更新紀錄、本機筆記、交接、環境變數
+data/state/
+data/reports/
+data/logs/
+data/phase0*
+local/
+curated/
+.env*
+HANDOFF.md
+HANDOFF.archive.md
+CLAUDE.md
