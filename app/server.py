@@ -47,6 +47,7 @@ from sitefloor.lookup import (
     trade_records,
 )
 from sitefloor.models import MODEL_FLOORS, MODELS, REPLACED_PARTS
+from sitefloor.names import NAME_RANK
 from sitefloor.render import (
     FLOOR_M,
     _inter_area,
@@ -592,8 +593,13 @@ def _covered() -> set[str]:
         "SELECT county FROM addresses UNION SELECT county FROM trades").fetchall()}
 
 
+MAX_QUERY = 200  # 查詢文字的長度上限；完整地址遠短於此，太長的數字會讓地址解析出錯
+
+
 @app.get("/api/lookup")
 def api_lookup(q: str, via: str | None = None, bg: BackgroundTasks = None):
+    if len(q) > MAX_QUERY:
+        raise HTTPException(400, f"輸入太長（上限 {MAX_QUERY} 字），請只填地址或建物名稱")
     cur = _cur()
     r = lookup(cur, q, covered=_covered(), use_osm_meta=_has_table("osm_meta"),
                has_price=_has_column("trades", "total_price"))
@@ -687,6 +693,8 @@ def _suggester() -> Suggester | None:
 @app.get("/api/suggest")
 def api_suggest(q: str, limit: int = 8):
     """模糊搜尋：錯字、沒寫縣市區、只打一半都列出最接近的真實門牌（見 sitefloor/suggest.py）。"""
+    if len(q) > MAX_QUERY:
+        return []
     sg = _suggester()
     return sg.suggest(_cur(), q, min(limit, 20)) if sg else []
 
@@ -767,23 +775,28 @@ def _fc_response(feats: list[str], truncated: bool) -> Response:
     return Response(content=body, media_type="application/json")
 
 
-_NAME_RANK = "(n.source = 'alias')::INT * 1000000000 + (n.source = 'presale')::INT * 100000000 + n.n"
+@lru_cache(maxsize=1)  # 部署後固定不變；全臺只有幾千棟
+def _prebuilt_hover_names() -> dict[str, str]:
+    return dict(_cur().execute("SELECT uid, name FROM hover_names").fetchall())
 
 
 def _hover_names(cur, box: list[float], osm_uids: list[str]) -> dict[str, str]:
     """地圖 Hover 用的建案名稱，排序和 _project_name 一樣（人工別名 > 實價預售建案 > OSM 名稱；不含僅供搜尋的飯店點位）。
-    市府建物圖：畫面範圍內的門牌 → 建物；沒標名稱的 OSM 建物：door_osm。各一次批次查詢。"""
+    建庫時已先算好（names.build 的 hover_names 表），回傳全部；舊資料沒有這張表時才現查：
+    市府建物圖用畫面範圍內的門牌，沒標名稱的 OSM 建物用 door_osm。"""
+    if _has_table("hover_names"):
+        return dict(_prebuilt_hover_names())
     if not _has_table("bldg_names"):
         return {}
     out = dict(cur.execute(f"""
-        SELECT a.bldg_uid, arg_max(n.name, {_NAME_RANK}) FROM addresses a
+        SELECT a.bldg_uid, arg_max(n.name, {NAME_RANK}) FROM addresses a
         JOIN bldg_names n USING (county, town, base)
         WHERE n.source <> 'hotel' AND a.bldg_uid IS NOT NULL
           AND a.lon BETWEEN ? AND ? AND a.lat BETWEEN ? AND ?
         GROUP BY 1""", box).fetchall())
     if osm_uids and _has_table("door_osm"):
         out.update(cur.execute(f"""
-            SELECT o.osm_uid, arg_max(n.name, {_NAME_RANK}) FROM door_osm o
+            SELECT o.osm_uid, arg_max(n.name, {NAME_RANK}) FROM door_osm o
             JOIN bldg_names n USING (county, town, base)
             WHERE n.source <> 'hotel' AND list_contains(?, o.osm_uid) GROUP BY 1""", [osm_uids]).fetchall())
     return out

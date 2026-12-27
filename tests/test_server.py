@@ -832,3 +832,31 @@ def test_spiked_outline_and_collapsed_part_stay_polygons():
     left = _minus_parts(spiked, [line, shapely.box(6, 6, 8, 8)])
     assert left.geom_type in ("Polygon", "MultiPolygon")
     assert left.area == pytest.approx(96)
+
+
+def test_hover_names_from_prebuilt_table(monkeypatch):
+    """有預先算好的 hover_names 時直接用，不掃門牌表。"""
+    con = duckdb.connect()
+    con.execute("CREATE TABLE hover_names AS SELECT * FROM (VALUES ('tp:1', '某商辦大樓'), ('osm:1', '某建案')) t(uid, name)")
+    monkeypatch.setattr(server, "_cur", con.cursor)
+    server._has_table.cache_clear()
+    server._prebuilt_hover_names.cache_clear()
+    try:
+        got = server._hover_names(con, [121.4, 121.6, 25.0, 25.1], ["osm:1"])
+        assert got == {"tp:1": "某商辦大樓", "osm:1": "某建案"}
+        got["tp:1"] = "改過"  # 呼叫端會加名稱進去，不能動到共用的那份
+        assert server._hover_names(con, [121.4, 121.6, 25.0, 25.1], [])["tp:1"] == "某商辦大樓"
+    finally:
+        server._has_table.cache_clear()
+        server._prebuilt_hover_names.cache_clear()
+
+
+def test_overlong_query_is_rejected():
+    """超長輸入（例：五千位數的門牌號）不查，回清楚的訊息，不是 500。"""
+    from fastapi.testclient import TestClient
+
+    c = TestClient(server.app, raise_server_exceptions=False)
+    q = "臺北市大安區忠孝東路" + "1" * 5000 + "號"
+    assert c.get("/api/suggest", params={"q": q}).json() == []
+    r = c.get("/api/lookup", params={"q": q})
+    assert r.status_code == 400 and "太長" in r.json()["detail"]

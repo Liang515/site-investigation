@@ -120,3 +120,41 @@ def test_build_includes_osm_hotels(monkeypatch):
     # 某共構飯店標成 hotel，某獨棟飯店保留 osm
     srcs = dict(con.execute("SELECT name, source FROM bldg_names").fetchall())
     assert srcs["某共構飯店"] == "hotel" and srcs["某獨棟飯店"] == "osm"
+
+
+def test_build_hover_names(monkeypatch):
+    """地圖 Hover 用的名稱建庫時先算好：人工別名 > 預售建案 > OSM 名稱；飯店點位不算；OSM 自己有名稱的不收。"""
+    con = duckdb.connect()
+    con.execute("CREATE TABLE osm_buildings (uid VARCHAR, name VARCHAR)")
+    con.execute("CREATE TABLE door_osm (osm_uid VARCHAR, county VARCHAR, town VARCHAR, base VARCHAR)")
+    con.execute("CREATE TABLE door_trade (county VARCHAR, town VARCHAR, base VARCHAR, n INT)")
+    con.execute("CREATE TABLE osm_hotels (osm_uid VARCHAR, name VARCHAR, raw_addr VARCHAR)")
+    con.execute("CREATE TABLE addresses (county VARCHAR, town VARCHAR, base VARCHAR, bldg_uid VARCHAR)")
+    con.execute("INSERT INTO osm_buildings VALUES ('osm:1', NULL), ('osm:2', '某大樓'), ('osm:3', NULL)")
+    con.execute("""INSERT INTO door_osm VALUES ('osm:1', '臺北市', '信義區', '某路1號'), ('osm:1', '臺北市', '信義區', '某路2號'),
+        ('osm:2', '臺北市', '信義區', '某路3號'), ('osm:3', '臺北市', '信義區', '某路4號')""")
+    con.execute("INSERT INTO osm_hotels VALUES ('osm:3', '某飯店', '')")
+    con.execute("""INSERT INTO addresses VALUES ('臺北市', '信義區', '某路1號', 'tp:1'), ('臺北市', '信義區', '某路3號', 'tp:2'),
+        ('臺北市', '信義區', '某路4號', 'tp:3'), ('臺北市', '信義區', '某路2號', NULL)""")
+    cols = ["name", "county", "town", "base"]
+    monkeypatch.setattr(names, "_presale", lambda: pd.DataFrame(
+        [("預售名", "臺北市", "信義區", "某路1號")] * 3, columns=cols))
+    monkeypatch.setattr(names, "_aliases", lambda: pd.DataFrame([("別名", "臺北市", "信義區", "某路2號")], columns=cols))
+    monkeypatch.setattr(names, "_uid_aliases", lambda: pd.DataFrame(columns=["uid", "name"]))
+    names.build(con)
+    assert con.execute("SELECT uid, name FROM hover_names ORDER BY uid").fetchall() == [
+        ("osm:1", "別名"), ("tp:1", "預售名"), ("tp:2", "某大樓")]
+
+
+def test_hover_name_tie_prefers_more_doors():
+    """同分的名稱取門牌數多的那個（整排都叫「某新村」，其中一戶是幼兒園）；門牌數也一樣才照名稱排，結果固定。"""
+    con = duckdb.connect()
+    con.execute("CREATE TABLE osm_buildings (uid VARCHAR, name VARCHAR)")
+    con.execute("CREATE TABLE door_osm (osm_uid VARCHAR, county VARCHAR, town VARCHAR, base VARCHAR)")
+    con.execute("CREATE TABLE addresses AS SELECT '臺北市' AS county, '信義區' AS town, '某路' || i || '號' AS base, 'tp:1' AS bldg_uid "
+                "FROM range(1, 4) t(i)")
+    con.execute("""CREATE TABLE bldg_names AS SELECT * FROM (VALUES ('A幼兒園', '臺北市', '信義區', '某路1號', 'osm', 0),
+        ('某新村', '臺北市', '信義區', '某路2號', 'osm', 0), ('某新村', '臺北市', '信義區', '某路3號', 'osm', 0))
+        t(name, county, town, base, source, n)""")
+    names.build_hover(con)
+    assert con.execute("SELECT uid, name FROM hover_names").fetchall() == [("tp:1", "某新村")]

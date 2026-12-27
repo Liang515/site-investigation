@@ -9,6 +9,7 @@ key 是 landmarks.key()（去空白、全形轉半形、台→臺、英文小寫
 
 別名表的「建物」欄（選填）直接指定地圖上的一棟建物（osm:… 或 tc:…／tp:…），寫進 bldg_name_uid(uid, name)：
 給門牌對不到的建物（OSM 外框沒有門牌點落在裡面）用，Hover 與建物卡片都以它優先。「地址」可留空（就不進名稱搜尋）。
+地圖 Hover 的名稱另外先算好，存進 hover_names(uid, name)：每次載入地圖才從門牌找名稱，要掃過整張門牌表。
 臺北建照外框的 tp: 編號是資料列順序，資料更新後會變；建表時列出對不到建物的編號，優先填 OSM 編號。
 
 建表：osm.py 最後呼叫 build()（要 door_osm、door_trade）；單獨重建：uv run python -m sitefloor.names
@@ -176,6 +177,29 @@ QUALIFY row_number() OVER (PARTITION BY name_key(name), county, town, base
 """
 
 
+# 同一棟有好幾個名稱時挑哪個（bldg_names 別名 n）：人工別名 > 預售建案 > OSM 名稱，同來源取實價筆數多的，再同分取門牌數多的
+NAME_RANK = "(n.source = 'alias')::INT * 1000000000 + (n.source = 'presale')::INT * 100000000 + n.n"
+
+# 建物 → 地圖 Hover 用的名稱：市府建物圖用門牌的 bldg_uid，沒標名稱的 OSM 建物用 door_osm；僅供搜尋的飯店點位不算
+HOVER_SQL = """
+CREATE OR REPLACE TABLE hover_names AS
+WITH doors AS ({doors})
+SELECT d.uid::VARCHAR AS uid, n.name FROM doors d JOIN bldg_names n USING (county, town, base)
+WHERE n.source <> 'hotel' GROUP BY d.uid, n.name
+QUALIFY row_number() OVER (PARTITION BY d.uid ORDER BY max({rank}) DESC, count(*) DESC, n.name) = 1
+ORDER BY uid
+"""
+OSM_DOORS = """SELECT o.osm_uid AS uid, o.county, o.town, o.base FROM door_osm o
+    JOIN osm_buildings b ON b.uid = o.osm_uid WHERE coalesce(b.name, '') = ''"""
+CITY_DOORS = "SELECT bldg_uid, county, town, base FROM addresses WHERE bldg_uid IS NOT NULL"
+
+
+def build_hover(con: duckdb.DuckDBPyConnection) -> None:
+    has = con.execute("SELECT count(*) FROM information_schema.tables WHERE table_name = 'addresses'").fetchall()[0][0]
+    doors = " UNION ALL ".join([OSM_DOORS, CITY_DOORS] if has else [OSM_DOORS])
+    con.execute(HOVER_SQL.format(doors=doors, rank=NAME_RANK))
+
+
 def build(con: duckdb.DuckDBPyConnection) -> int:
     presale, aliases, uid_aliases, hotels = _presale(), _aliases(), _uid_aliases(), _hotels(con)
     cur = con.cursor()  # 獨立的游標：呼叫端連線上有沒讀完的結果時，DuckDB 2.0 會拒絕 register
@@ -189,6 +213,7 @@ def build(con: duckdb.DuckDBPyConnection) -> int:
         cur.execute("CREATE OR REPLACE TABLE bldg_name_uid AS SELECT uid::VARCHAR AS uid, name::VARCHAR AS name "
                     "FROM uid_aliases ORDER BY uid")
         have = {t for (t,) in cur.execute("SELECT table_name FROM information_schema.tables").fetchall()}
+        build_hover(cur)
         known = [f"SELECT uid FROM {t}" for t in ("osm_buildings", "osm_parts", "buildings") if t in have]
         if known:
             missing = [u for (u,) in cur.execute(
