@@ -188,7 +188,7 @@ def test_taipei_council_block_and_drum():
 
 
 def test_diamond_towers_three_towers_and_podium():
-    """台北之星三棟大樓：A、B 雙塔共 4 層裙樓＋中庭空橋＋左右兩座獨立 30 層塔樓（124.2 m）；C 棟 31 層（125.4 m）。"""
+    """台北之星三棟大樓：A、B 雙塔共 4 層裙樓＋中庭空橋＋左右兩座一樣大的塔樓（含冠頂約 130 m）；C 棟約 134 m。三棟冠頂同一種造型。"""
     import shapely
 
     from sitefloor.models import (
@@ -201,7 +201,7 @@ def test_diamond_towers_three_towers_and_podium():
     g_ab = shapely.box(121.54142, 25.04118, 121.54236, 25.04139)  # 約 95×23 m
     segs_ab = diamond_towers_ab(g_ab)
     assert segs_ab[0][1:] == (0, 24.0)  # 1–4F 裙樓
-    assert abs(max(z1 for _, _, z1 in segs_ab) - 124.2) < 1e-6
+    assert max(z1 for _, _, z1 in segs_ab) == 130.0
     shafts = [shapely.Polygon(r[0]) for r, z0, z1 in segs_ab if z0 == 24.0 and z1 > 100]
     assert len(shafts) == 2
     west, east = sorted(shafts, key=lambda p: p.centroid.x)
@@ -210,9 +210,27 @@ def test_diamond_towers_three_towers_and_podium():
     g_c = shapely.box(121.54255, 25.04117, 121.54277, 25.04138)  # 約 22×23 m
     segs_c = diamond_towers_c(g_c)
     assert segs_c[0][1:] == (0, 24.0)
-    assert abs(max(z1 for _, _, z1 in segs_c) - 125.4) < 1e-6
-    areas_c = [shapely.Polygon(r[0]).area for r, _, _ in segs_c]
-    assert areas_c == sorted(areas_c, reverse=True)  # 裙樓 → 塔身 → 鑽石冠頂逐段內縮
+    assert max(z1 for _, _, z1 in segs_c) == 134.0
+    assert abs(west.area / east.area - 1) < 0.02  # A、B 一樣大
+
+    def crown(segs, body_top, inside):  # 冠頂各層的外接範圍（寬、深）
+        layers = {}
+        for r, z0, _ in segs:
+            ring = shapely.Polygon(r[0])
+            if z0 >= body_top and inside.buffer(1e-6).contains(ring):
+                layers.setdefault(z0, []).append(ring)
+        return [shapely.union_all(v).bounds for _, v in sorted(layers.items())], [len(v) for _, v in sorted(layers.items())]
+
+    tower_c = next(shapely.Polygon(r[0]) for r, z0, z1 in segs_c if z0 == 24.0)
+    size = lambda b: ((b[2] - b[0]) * 100_900, (b[3] - b[1]) * 110_800)
+    tops = []
+    for segs, body_top, shaft in ((segs_ab, 118, west), (segs_ab, 118, east), (segs_c, 122, tower_c)):
+        layers, counts = crown(segs, body_top, shaft)
+        widths = [size(b)[0] for b in layers]
+        assert widths == sorted(widths) and counts == [1, 1, 4, 4]  # 往上張開、四角翹起
+        tops.append(size(layers[-1]))
+    for w, d in tops:  # 三棟的冠頂差不多大，而且接近正方形
+        assert abs(w - tops[0][0]) < 5 and abs(d - tops[0][1]) < 2 and 0.8 < w / d < 1.25
     assert MODELS["osm:1034076815"] is diamond_towers_ab and MODEL_FLOORS["osm:1034076815"] == 30
     assert MODELS["osm:964271873"] is diamond_towers_c and MODEL_FLOORS["osm:964271873"] == 31
 

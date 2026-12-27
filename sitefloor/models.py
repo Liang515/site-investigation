@@ -299,50 +299,60 @@ def shin_kong_tower(g) -> list[tuple[list, float, float]]:
     return segs
 
 
-def _diamond_tower(poly, z_base: float, body_top: float, roof: float, inset: float = 1.2) -> list[tuple]:
-    """台北之星單座塔樓（公尺座標）：由裙樓頂 z_base 內縮起塔至 body_top，頂部兩階收分形成鑽石冠頂至 roof。"""
-    shaft = poly.buffer(-inset, join_style="mitre")
+def _diamond_tower(poly, z_base: float, body_top: float, roof: float) -> list[tuple]:
+    """台北之星單座塔樓（公尺座標）：塔身直上到 body_top，屋頂上立鑽石冠——往上張開、四角翹起、四邊中間低下去。
+    三棟用同一種冠頂（對照建築師官網照片與空照圖）：約 26 m 寬、和塔身同深；塔身較長的（A、B 棟）冠頂略偏西。"""
+    import shapely
+
+    shaft = poly.buffer(-0.5, join_style="mitre")
     if shaft.is_empty:
         shaft = poly
-    mid_z = body_top + (roof - body_top) * 0.5
-    crown1 = shaft.buffer(-1.8, join_style="mitre")
-    crown2 = shaft.buffer(-3.8, join_style="mitre")
-    segs = [(shaft, z_base, body_top)]
-    segs.append((shaft if crown1.is_empty else crown1, body_top, mid_z))
-    segs.append((shaft if crown2.is_empty else crown2, mid_z, roof))
+    x0, y0, x1, y1 = shaft.bounds
+    cx = x0 + (x1 - x0) * (0.46 if x1 - x0 > 30 else 0.5)
+    cy, w, d = (y0 + y1) / 2, min(26.0, x1 - x0) / 2, (y1 - y0) / 2
+    zs = [body_top + (roof - body_top) * t for t in (0, 0.3, 0.6, 0.8, 1)]
+    at = lambda u, v: (cx + w * u, cy + d * v)
+    signs = ((-1, -1), (1, -1), (1, 1), (-1, 1))
+    mids = ((0, -1), (1, 0), (0, 1), (-1, 0))
+    star = [at(*q) for (u, v), (p, r) in zip(signs, mids) for q in ((u * 0.93, v * 0.93), (p * 0.74, r * 0.74))]
+    segs = [(shaft, z_base, body_top), (shapely.Polygon([at(u * 0.82, v * 0.82) for u, v in signs]), zs[0], zs[1]),
+            (shapely.Polygon(star), zs[1], zs[2])]
+    for leg, z0, z1 in ((0.6, zs[2], zs[3]), (0.3, zs[3], zs[4])):  # 四個往上收尖的角
+        for u, v in signs:
+            segs.append((shapely.Polygon([at(u, v), at(u * (1 - leg), v * 0.93), at(u * (1 - leg), v * (1 - leg)), at(u * 0.93, v * (1 - leg))]), z0, z1))
     return segs
 
 
 def diamond_towers_ab(g) -> list[tuple[list, float, float]]:
     """台北之星 Diamond Towers 一館（A、B 雙塔，2021 竣工，丹下憲孝）：臺北市使用執照 111使字第0039號，
-    地上 30 層、地下 7 層、建物高度 124.2 m。1–4F 連通商場裙樓（新光三越一館，0–24 m），
-    5F 轉換公設層附中庭空中廊道（24–30 m），上方分立西側 A 棟與東側 B 棟兩座獨立塔樓（中央留約 17 m 棟距）。"""
+    地上 30 層、地下 7 層、建物高度 124.2 m；含鑽石冠約 130 m（維基百科），冠頂與屋頂的分界依照片比例估。
+    1–4F 連通商場裙樓（新光三越一館，0–24 m），5F 轉換公設層附中庭空中廊道（24–30 m），上方兩座一樣大的塔樓。"""
     import shapely
 
     m, back = _meters(g)
     x0, y0, x1, y1 = m.bounds
     w, h = x1 - x0, y1 - y0
-    # 依 OSM 外框實測分界：A 棟占西側 39%、中央留 19% 棟距（約 17.5 m）、B 棟占東側 42%
+    # 空照圖量得兩棟塔身都約 37 m 長、起點相距約 57.5 m（外框長 94.5 m）
     a_poly = m.intersection(shapely.box(x0 - 1, y0 - 1, x0 + w * 0.39, y1 + 1))
-    b_poly = m.intersection(shapely.box(x0 + w * 0.58, y0 - 1, x1 + 1, y1 + 1))
+    b_poly = m.intersection(shapely.box(x0 + w * 0.61, y0 - 1, x1 + 1, y1 + 1))
     cy = (y0 + y1) / 2
-    bridge = m.intersection(shapely.box(x0 + w * 0.38, cy - min(3.5, h * 0.16), x0 + w * 0.59, cy + min(3.5, h * 0.16)))
+    bridge = m.intersection(shapely.box(x0 + w * 0.38, cy - min(3.5, h * 0.16), x0 + w * 0.62, cy + min(3.5, h * 0.16)))
     segs: list[tuple[list, float, float]] = [(_coords(g), 0, 24.0)]
     if not bridge.is_empty:
         segs.append((_coords(back(bridge)), 24.0, 30.0))
     for tower in (a_poly, b_poly):
         if not tower.is_empty:
-            for poly, z0, z1 in _diamond_tower(tower, 24.0, 112.0, 124.2):
+            for poly, z0, z1 in _diamond_tower(tower, 24.0, 118.0, 130.0):
                 segs.append((_coords(back(poly)), z0, z1))
     return segs
 
 
 def diamond_towers_c(g) -> list[tuple[list, float, float]]:
     """台北之星 Diamond Towers 二館／台北星鑽（C 棟，2021 竣工，丹下憲孝）：臺北市使用執照 111使字第0040號，
-    地上 31 層、地下 7 層、建物高度 125.4 m。1–4F 商場裙樓（0–24 m），5–31F 獨立住宅塔樓與鑽石冠頂。"""
+    地上 31 層、地下 7 層、建物高度 125.4 m；含鑽石冠約 134 m（維基百科）。1–4F 商場裙樓（0–24 m），上方塔身平面近正方形。"""
     m, back = _meters(g)
     segs: list[tuple[list, float, float]] = [(_coords(g), 0, 24.0)]
-    for poly, z0, z1 in _diamond_tower(m, 24.0, 113.0, 125.4):
+    for poly, z0, z1 in _diamond_tower(m, 24.0, 122.0, 134.0):
         segs.append((_coords(back(poly)), z0, z1))
     return segs
 
