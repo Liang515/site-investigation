@@ -177,7 +177,7 @@ QUALIFY row_number() OVER (PARTITION BY name_key(name), county, town, base
 """
 
 
-# 同一棟有好幾個名稱時挑哪個（bldg_names 別名 n）：人工別名 > 預售建案 > OSM 名稱，同來源取實價筆數多的，再同分取門牌數多的
+# 同一棟有好幾個名稱時挑哪個（bldg_names 別名 n）：人工別名 > 預售建案 > OSM 名稱，同來源取實價筆數多的，再同分取門牌資料筆數多的（同門牌每戶一筆，等於戶數多的優先）
 NAME_RANK = "(n.source = 'alias')::INT * 1000000000 + (n.source = 'presale')::INT * 100000000 + n.n"
 
 # 建物 → 地圖 Hover 用的名稱：市府建物圖用門牌的 bldg_uid，沒標名稱的 OSM 建物用 door_osm；僅供搜尋的飯店點位不算

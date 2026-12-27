@@ -146,8 +146,8 @@ def test_build_hover_names(monkeypatch):
         ("osm:1", "別名"), ("tp:1", "預售名"), ("tp:2", "某大樓")]
 
 
-def test_hover_name_tie_prefers_more_doors():
-    """同分的名稱取門牌數多的那個（整排都叫「某新村」，其中一戶是幼兒園）；門牌數也一樣才照名稱排，結果固定。"""
+def test_hover_name_tie_prefers_more_rows():
+    """同分的名稱取門牌資料筆數多的那個（整排都叫「某新村」，其中一戶是幼兒園）；筆數也一樣才照名稱排，結果固定。"""
     con = duckdb.connect()
     con.execute("CREATE TABLE osm_buildings (uid VARCHAR, name VARCHAR)")
     con.execute("CREATE TABLE door_osm (osm_uid VARCHAR, county VARCHAR, town VARCHAR, base VARCHAR)")
