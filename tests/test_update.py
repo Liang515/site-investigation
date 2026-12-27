@@ -196,3 +196,16 @@ def test_fetch_addr_skips_mislabelled_attachment():
     ]
     fmt, picked = fetch_addr.pick_resources(dist)
     assert fmt == "CSV" and [r["resourceDownloadUrl"] for r in picked] == ["https://x/a.csv"]
+
+
+def test_run_order_includes_steps_for_new_code():
+    """每週更新順便抓到新程式時，那些程式要重跑的步驟也要跑：部署後會記成已部署，之後不會再補。"""
+    from sitefloor import update
+
+    order = update.run_order({"risk"}, ["door_coords", "derive", "curated", "osm", "stats", "export"])
+    assert {"door_coords", "derive", "osm", "risk", "export"} <= set(order)
+    assert order == [s for s in update.PIPELINE if s in order]
+    assert update.run_order({"risk"}, []) == [s for s in update.PIPELINE if s in update.NEEDS["risk"]]
+    got = update.run_order({"risk"}, ["names", "export"])  # names 平常由 osm 步驟一起做，這裡要自己排進去
+    assert got.index("risk") < got.index("names") < got.index("stats") < got.index("export") and got.count("names") == 1
+    assert "names" not in update.run_order({"osm"}, ["names", "export"])

@@ -10,7 +10,8 @@ SERVE = Path(__file__).resolve().parent.parent / "data" / "serve"
 @pytest.mark.skipif(not SERVE.exists(), reason="沒有部署用 Parquet（先跑 sitefloor.export）")
 def test_parquet_smoke():
     # 另開行程：Parquet 模式由環境變數決定，不影響其他測試
-    r = subprocess.run([sys.executable, "-m", "sitefloor.smoke"], capture_output=True, text=True, check=False)
+    r = subprocess.run([sys.executable, "-m", "sitefloor.smoke"], capture_output=True, text=True, check=False,
+                       timeout=100)
     assert r.returncode == 0, r.stdout + r.stderr
 
 

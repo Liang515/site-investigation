@@ -1,4 +1,4 @@
-"""自動部署：GitHub 上有新程式就 pull → 等連續 push 結束 → 重建受影響的資料 → 部署前檢查 → 部署 → 推播結果。
+"""自動部署：GitHub 上有新程式就 pull → 等連續 push 結束 → 重建受影響的資料 → 測試與部署前檢查 → 部署 → 推播結果。
 
 由排程每 5 分鐘執行一次（scripts/install_schedule.sh），放在存放最新資料的那台電腦上；
 每週資料更新（update.py）成功後也呼叫 deploy_and_record() 直接部署。
@@ -135,14 +135,18 @@ def rebuild_steps(files: list[str] | None) -> list[str]:
     return order + [s for s in ("names", "stats", "export") if s in steps]
 
 
+def summary(out: list[str]) -> str:
+    """部署輸出裡值得放進推播的幾行：沒過的測試、部署前檢查結果、錯誤訊息；都沒有時取最後幾行。"""
+    keep = [line for line in out if "部署前檢查" in line or "資料版本" in line or "Error" in line or "失敗" in line
+            or line.startswith(("  ", "FAILED ", "ERROR ", "Timeout"))]
+    return "\n".join((keep or out)[-12:])
+
+
 def deploy() -> tuple[bool, str]:
-    """scripts/deploy.sh（部署前檢查 → 部署 → 刪舊版本）；回傳（成功與否, 輸出最後幾行）。"""
+    """scripts/deploy.sh（測試 → 部署前檢查 → 部署 → 刪舊版本）；回傳（成功與否, 輸出最後幾行）。"""
     r = subprocess.run(["zsh", str(ROOT / "scripts" / "deploy.sh")], cwd=ROOT, capture_output=True, text=True,
                        check=False)
-    out = [line for line in (r.stdout + r.stderr).splitlines() if line.strip()]
-    keep = [line for line in out if "部署前檢查" in line or "資料版本" in line or "Error" in line or "失敗" in line
-            or line.startswith("  ")]
-    return r.returncode == 0, "\n".join((keep or out)[-12:])
+    return r.returncode == 0, summary([line for line in (r.stdout + r.stderr).splitlines() if line.strip()])
 
 
 def deploy_and_record() -> tuple[bool, str]:

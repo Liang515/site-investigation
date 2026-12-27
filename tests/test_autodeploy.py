@@ -152,3 +152,17 @@ def test_permit_tables_rebuild_permits():
     for f in ("curated/landmark_permits.csv", "curated/door_permits.csv", "sitefloor/permits.py", "sitefloor/permit_split.py"):
         steps = rebuild_steps([f])
         assert steps.index("permits") < steps.index("osm") < steps.index("export")
+
+
+def test_deploy_script_runs_tests_first():
+    """部署腳本先跑測試，再做部署前檢查，最後才部署；任何一步失敗就停。"""
+    sh = (autodeploy.ROOT / "scripts" / "deploy.sh").read_text()
+    cmds = [line for line in sh.splitlines() if line.strip() and not line.startswith("#")]
+    at = [next((i for i, line in enumerate(cmds) if k in line), -1) for k in ("set -e", "pytest", "sitefloor.smoke", "deploy --prod")]
+    assert -1 not in at and at == sorted(at)
+
+
+def test_deploy_summary_shows_failed_tests():
+    """測試沒過時，推播內容要看得到是哪個測試。"""
+    out = ["....F", "E  assert 1 == 2", "FAILED tests/test_x.py::test_y - boom", "1 failed, 9 passed in 1s"]
+    assert "test_x.py::test_y" in autodeploy.summary(out) and "assert" not in autodeploy.summary(out)

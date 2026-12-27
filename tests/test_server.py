@@ -111,7 +111,7 @@ def test_security_headers():
 def test_lazy_imports_on_startup():
     """冷啟動不預先載入 pandas 與 shapely，省雲端 CPU。"""
     code = "import sys, app.server; print('pandas' in sys.modules, 'shapely' in sys.modules)"
-    out = subprocess.check_output([sys.executable, "-c", code], text=True).strip()
+    out = subprocess.check_output([sys.executable, "-c", code], text=True, timeout=60).strip()
     assert out == "False False"
 
 

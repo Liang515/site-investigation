@@ -35,6 +35,9 @@ default-groups = ["dev", "build"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+# 單一測試卡住超過 2 分鐘：印出卡在哪一行並中止（部署前會跑測試，不能無限等）
+faulthandler_timeout = 120
+faulthandler_exit_on_timeout = true
 
 [tool.vercel]
 entrypoint = "app.server:app"

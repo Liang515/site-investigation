@@ -514,12 +514,22 @@ def main(argv: list[str]):
     if "--test-notify" in argv:
         return notify("建物查詢平台：測試", "收到這則就代表推播設定成功")
     force, check_only = "--force" in argv, "--check" in argv
-    if not check_only and "--no-pull" not in argv:
-        self_update(argv)
     from sitefloor.autodeploy import pipeline_lock
 
-    with pipeline_lock(wait=True):  # 自動部署正在重建或部署時等它做完
+    with pipeline_lock(wait=True):  # 自動部署正在重建或部署時等它做完；抓新程式也在鎖裡，不會兩邊同時 git pull
+        if not check_only and "--no-pull" not in argv:
+            self_update(argv)  # 有新程式時會重新執行，鎖隨舊行程釋放、新行程再拿一次
         run_update(force, check_only)
+
+
+def run_order(sources: set[str], code: list[str]) -> list[str]:
+    """這次要跑的步驟，照 PIPELINE 順序：資料有新版的（NEEDS）＋上次部署後改到的程式要重跑的（autodeploy.rebuild_steps）。
+    更新完會把目前的程式記成已部署，程式的部分不在這裡補跑，之後就不會再跑。"""
+    want = set(code).union(*(NEEDS[k] for k in sources))
+    order = [s for s in PIPELINE if s in want]
+    if "names" in want and "osm" not in want:  # 名稱表平常由 osm 步驟一起建
+        order.insert(next(i for i, s in enumerate(order) if s in ("stats", "export")), "names")
+    return order
 
 
 def run_update(force: bool, check_only: bool):
@@ -562,7 +572,10 @@ def run_update(force: bool, check_only: bool):
             STATE_FILE.write_text(json.dumps({k: v for k, v in new.items() if not isinstance(v, tuple)},
                                              ensure_ascii=False, indent=1))
         return
-    run = [s for s in PIPELINE if any(s in NEEDS[k] for k in steps)]
+    from sitefloor import autodeploy
+
+    run = run_order(steps, autodeploy.rebuild_steps(
+        autodeploy.changed_files(autodeploy.load_state().get("commit"), autodeploy.head())))
     log: list[str] = []
     try:
         snapshot(connect())
@@ -587,9 +600,7 @@ def run_update(force: bool, check_only: bool):
         ]
         if manual:
             body += ["## 要手動更新（只偵測、未自動重建）", *[f"- {m}" for m in manual], ""]
-        from sitefloor.autodeploy import deploy_and_record
-
-        deployed, tail = deploy_and_record()
+        deployed, tail = autodeploy.deploy_and_record()
         body += [
             "## 部署",
             "已自動部署。" if deployed else "**部署失敗**，修好後執行 `scripts/deploy.sh`：",

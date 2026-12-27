@@ -1,12 +1,14 @@
 #!/bin/zsh
-# 部署到 Vercel 正式站：部署前檢查 → 部署 → 只保留最新 KEEP 個部署版本。
-# Vercel 免費方案的 Function Storage 只有 10 GB，每個部署版本（含 Parquet 資料）約 400–500 MB，
+# 部署到 Vercel 正式站：跑測試 → 部署前檢查 → 部署 → 只保留最新 KEEP 個部署版本；測試或檢查沒過就不部署。
+# 每個部署版本（含 Parquet 資料）約 400–500 MB，會占用 Vercel 的 Function Storage，
 # 舊版本不刪會累積超量（2026-11-05 曾因 27 個版本超過上限）。
 # 用法：scripts/deploy.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 KEEP=2
 
+# test_parquet_smoke 就是下一行的部署前檢查，不重複跑
+uv run pytest -q --deselect tests/test_smoke.py::test_parquet_smoke
 SITEFLOOR_PARQUET=1 uv run python -m sitefloor.smoke
 vercel deploy --prod --yes
 
