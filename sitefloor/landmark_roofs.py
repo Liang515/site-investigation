@@ -83,6 +83,70 @@ def arch(g) -> Segs:
     return [(_coords(turn(s.box(*xy))), z0, z1) for *xy, z0, z1 in parts]
 
 
+def _thin(s: Site):
+    """轉正座標的細長構造（柱子、薄牆）→ 模型段；Site.seg 會略過 4 m² 以下的碎塊，這裡不略過。"""
+    import shapely.affinity
+
+    return lambda shape, z0, z1: (_coords(s.back(shapely.affinity.rotate(shape, s.deg, origin=s.c))), z0, z1)
+
+
+def fire_gable(wall: float):
+    """馬祖的封火山牆廟：四周的牆高過屋頂，兩端階梯狀、兩側兩道起伏。看不出正面朝哪邊，前後左右對稱。高度是示意。"""
+
+    def make(g) -> Segs:
+        s = Site(g)
+        seg, up = _thin(s), wall * 0.45  # 牆頂比屋簷高多少
+        tx, ty = min(0.6, s.length * 0.08) / s.length, min(0.6, s.width * 0.08) / s.width
+        segs = [(_coords(g), 0.0, wall), seg(s.box(tx, 1 - tx, 0.2, 0.8), wall, wall + up * 0.3),
+                seg(s.box(tx, 1 - tx, 0.4, 0.6), wall + up * 0.3, wall + up * 0.55)]
+        for x in (0, 1 - tx):
+            segs += [seg(s.box(x, x + tx, a, 1 - a), wall + up * z0, wall + up * z1)
+                     for a, z0, z1 in ((0, 0, 0.35), (0.22, 0.35, 0.7), (0.36, 0.7, 1))]
+        for y in (0, 1 - ty):
+            for a, b in ((0.03, 0.4), (0.6, 0.97)):
+                mid, half = (a + b) / 2, (b - a) / 2
+                segs += [seg(s.box(mid - half * k, mid + half * k, y, y + ty), wall + up * z0, wall + up * z1)
+                         for k, z0, z1 in ((1, 0, 0.3), (0.6, 0.3, 0.55), (0.25, 0.55, 0.75))]
+        return segs
+
+    return make
+
+
+def double_eaves(wall: float, upper: float, top: float, posts: bool = False):
+    """重簷：下層屋簷、內縮的上層牆身、再挑出的上層屋頂。posts＝下層是柱子、可以穿過去（山門）。"""
+
+    def make(g) -> Segs:
+        import shapely
+
+        s = Site(g)
+        seg, box, h, r = _thin(s), s.box, upper - wall, top - upper
+        if posts:
+            low = [seg(shapely.Point(s.at(x, y)).buffer(0.25, quad_segs=2), 0.0, wall) for x in (0.1, 0.36, 0.64, 0.9) for y in (0.15, 0.85)]
+        else:
+            low = [seg(box(0.05, 0.95, 0.06, 0.94), 0.0, wall)]
+        return [*low, seg(box(0, 1, 0, 1), wall, wall + h * 0.25), seg(box(0.09, 0.91, 0.13, 0.87), wall + h * 0.25, wall + h * 0.55),
+                seg(box(0.2, 0.8, 0.27, 0.73), wall + h * 0.55, upper), seg(box(0.1, 0.9, 0.1, 0.9), upper, upper + r * 0.2),
+                seg(box(0.17, 0.83, 0.27, 0.73), upper + r * 0.2, upper + r * 0.6), seg(box(0.22, 0.78, 0.43, 0.57), upper + r * 0.6, top)]
+
+    return make
+
+
+def columned_hall(wall: float):
+    """希臘神殿式：四周一圈 16 根圓柱、中間通透，上面是橫樑與山牆屋頂（山牆在長向兩端）。"""
+
+    def make(g) -> Segs:
+        import shapely
+
+        s = Site(g)
+        seg, r = _thin(s), min(0.4, s.width * 0.06)
+        spots = [(0.06 + 0.88 * i / 5, y) for i in range(6) for y in (0.08, 0.92)] + [(x, y) for x in (0.06, 0.94) for y in (0.36, 0.64)]
+        rise = s.width * 0.22
+        roof = [seg(s.box(0, 1, a, 1 - a), wall + 0.8 + rise * z0, wall + 0.8 + rise * z1) for a, z0, z1 in ((0.1, 0, 0.35), (0.25, 0.35, 0.7), (0.4, 0.7, 1))]
+        return [*(seg(shapely.Point(s.at(*p)).buffer(r, quad_segs=2), 0.0, wall) for p in spots), seg(s.box(0, 1, 0, 1), wall, wall + 0.8), *roof]
+
+    return make
+
+
 def lighthouse(height: float):
     """燈塔：塔高取航港局公布的數字（維基百科燈塔列表）。"""
 
@@ -10454,6 +10518,25 @@ SHAPES = {
     "osm:236254216": statue(4, 28.8, 10),  # 媽祖巨神像
     "osm:283808771": statue(2, 12.6, 7),  # 關聖帝君銅像
     "osm:816736448": pole_stage(23),  # 恆春孤棚
+    # ── 對照實景照補的（連江沒有清楚的空照圖） ──
+    "osm:1358355489": fire_gable(7),  # 牛峰境五靈公廟
+    "osm:237174568": fire_gable(3.6),  # 坂里天后宮
+    "osm:1177457408": fire_gable(3.6),  # 山隴境白馬尊王舊廟
+    "osm:237173176": fire_gable(6.5),  # 蕭王府
+    "osm:236061171": double_eaves(5, 7.5, 10.5),  # 馬祖境天后宮
+    "osm:238455444": double_eaves(5, 7.5, 10.5),  # 水部尚書公府
+    "osm:1115505227": double_eaves(5, 9, 12.5),  # 經國先生紀念堂
+    "osm:529910269": pitched(5),  # 南澳代天府
+    "osm:478868209": blocks(6.4, [(0.1, 0.9, 0, 1, 6.4, 9.6), (0.28, 0.44, 0.1, 0.9, 9.6, 12), (0.56, 0.72, 0.1, 0.9, 9.6, 12)]),  # 馬祖民俗文物館
+    "osm:235258831": blocks(5, [(0.12, 0.88, 0.12, 0.88, 5, 8.5)]),  # 南竿機場航廈
+    "osm:225425414": stack(4, [(0.94, 0.9, 4.8), (0.86, 0.78, 7.6), (0.8, 0.66, 8.6)]),  # 北竿航空站
+    "osm:1320043014": double_eaves(4.2, 6.2, 8.8, posts=True),  # 鹿港龍山寺山門
+    "osm:1014432433": double_eaves(4, 7.5, 10),  # 糖安宮
+    "osm:818626258": double_eaves(4, 6, 8.5),  # 恆春興隆宮
+    "osm:1194660558": stack(3, [(0.96, 0.96, 3.5), (0.7, 0.7, 4.3), (0.42, 0.42, 5.1), (0.16, 0.16, 5.8)]),  # 玉環善牧天主堂
+    "osm:1386937762": lambda g: pagoda(g, 20, 5),  # 白沙坑五營樓
+    "osm:192060474": columned_hall(5),  # 斯年堂
+    "osm:330561362": arch,  # 桃園孔廟櫺星門
 }
 
 # 立在別棟外框裡的獨立構造（廠房裡的煙囪、園區裡的圓壇）：樓層未知也要畫，不能當成重複的外框拿掉

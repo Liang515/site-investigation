@@ -9,6 +9,9 @@ from sitefloor.landmark_models_more import Site, blocks
 from sitefloor.landmark_roofs import PITCHED as ROOFS
 from sitefloor.landmark_roofs import (
     arch,
+    columned_hall,
+    double_eaves,
+    fire_gable,
     flat,
     grandstand,
     lighthouse,
@@ -238,3 +241,32 @@ def test_立在廠房裡的煙囪不會被當成重複外框():
     for mine, theirs in ((None, None), (1, 2)):
         city, drop = resolve_overlaps([(uid, mine, None, None, plant)], [("tc:1", theirs, "臺中市建物圖", plant)], set(), set(), "tp", standing={uid})
         assert [c[0] for c in city] == ["tc:1"] and not drop
+
+
+def _area_at(segs, z):
+    return shapely.unary_union([shapely.Polygon(r[0]) for r, z0, z1 in segs if z0 <= z < z1])
+
+
+def test_fire_gable_walls_rise_above_the_roof():
+    """馬祖封火山牆：四周的牆高過屋頂，中間的屋面比牆低；兩端對稱（不知道正面朝哪邊）。"""
+    temple = shapely.box(121.5, 25.0, 121.5002, 25.00012)  # 約 20×13 m
+    segs = fire_gable(6)(temple)
+    top = max(z1 for *_, z1 in segs)
+    ridge = _area_at(segs, top - 0.1)
+    assert not ridge.contains(temple.centroid) and len(ridge.geoms) == 2  # 最高的是兩端的牆，不是屋脊
+    assert ridge.centroid.distance(temple.centroid) < 1e-6
+    assert _area_at(segs, 1).area == pytest.approx(temple.area, rel=0.02)
+
+
+def test_double_eaves_can_stand_on_posts():
+    gate = shapely.box(121.5, 25.0, 121.50011, 25.00007)  # 約 11×8 m
+    closed, opened = double_eaves(4, 6, 8.5)(gate), double_eaves(4, 6, 8.5, posts=True)(gate)
+    assert max(z1 for *_, z1 in closed) == max(z1 for *_, z1 in opened) == 8.5
+    assert _area_at(closed, 1).contains(gate.centroid) and not _area_at(opened, 1).contains(gate.centroid)
+    assert _area_at(closed, 4.1).area > _area_at(closed, 5.5).area < _area_at(closed, 6.1).area  # 上層屋簷又挑出來
+
+
+def test_columned_hall_is_open_between_columns():
+    hall = shapely.box(121.5, 25.0, 121.50011, 25.00006)
+    segs = columned_hall(5)(hall)
+    assert len(_area_at(segs, 2).geoms) == 16 and max(z1 for *_, z1 in segs) > 5
