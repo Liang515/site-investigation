@@ -1269,6 +1269,7 @@ build = [
     { name = "pypdf" },
 ]
 dev = [
+    { name = "httpx2" },
     { name = "pytest" },
 ]
 mcp = [
@@ -1295,7 +1296,10 @@ build = [
     { name = "pyogrio", specifier = ">=0.13.0" },
     { name = "pypdf", specifier = ">=6.21.4" },
 ]
-dev = [{ name = "pytest", specifier = ">=9.2.0" }]
+dev = [
+    { name = "httpx2", specifier = ">=2.18.2" },
+    { name = "pytest", specifier = ">=9.2.0" },
+]
 mcp = [{ name = "mcp", specifier = ">=2.4.1" }]
 
 [[package]]

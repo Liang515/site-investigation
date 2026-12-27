@@ -24,6 +24,7 @@ build = [
     "pypdf>=6.21.4",
 ]
 dev = [
+    "httpx2>=2.18.2",  # 測試網頁介面（starlette TestClient）要用
     "pytest>=9.2.0",
 ]
 mcp = [
