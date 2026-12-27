@@ -7,6 +7,11 @@ const PAD = { l: 44, r: 12, t: 10, b: 24 };
 // 點擊圖表外部時關閉浮動提示（觸控裝置上 pointerleave 不一定會觸發）
 const activeDismiss = new Set();
 let dismissWired = false;
+// 圖表已從頁面移除就一併清掉：移除前剛好隱藏（寬度已是 0）時，watchWidth 的監看不會觸發
+function dismiss(host, target, leave) {
+  if (!host.isConnected) clearChart(host);
+  else if (!host.contains(target)) leave();
+}
 function wireDismiss() {
   if (dismissWired) return;
   dismissWired = true;
@@ -171,7 +176,7 @@ export function lineChart(host, series, opts = {}) {
     svg.addEventListener("pointermove", move);
     svg.addEventListener("pointerdown", move);
     svg.addEventListener("pointerleave", leave);
-    host._dismiss = target => { if (!host.contains(target)) leave(); };
+    host._dismiss = target => dismiss(host, target, leave);
     activeDismiss.add(host._dismiss);
   };
   draw();
@@ -230,7 +235,7 @@ export function barChart(host, bars, opts = {}) {
     svg.addEventListener("pointermove", move);
     svg.addEventListener("pointerdown", move);
     svg.addEventListener("pointerleave", leave);
-    host._dismiss = target => { if (!host.contains(target)) leave(); };
+    host._dismiss = target => dismiss(host, target, leave);
     activeDismiss.add(host._dismiss);
   };
   draw();
