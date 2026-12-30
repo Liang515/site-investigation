@@ -2,6 +2,7 @@ import geopandas as gpd
 import pandas as pd
 from shapely.geometry import box
 
+from sitefloor import osm
 from sitefloor.gaps import category
 from sitefloor.osm import _num, _tag, assign_doors, underground
 
@@ -155,3 +156,12 @@ def test_hotel_points_assign_and_backfill():
     assert pd.isna(by_uid["osm:multi"])  # 一棟多家不補名
     assert pd.isna(by_uid["osm:apt"])  # 住宅建物不補名
     assert pd.isna(by_uid["osm:res_yes"])  # 實價為住宅的 yes 建物不補名
+
+
+def test_tower_floors_only_listed_and_still_seen():
+    uid, f = next(iter(osm.TOWER_FLOORS.items()))
+    b = pd.DataFrame({"uid": [uid, "osm:other", "osm:none"], "trade_floors": [4.0, 5.0, None]})
+    got = osm.tower_floors(b, {(uid, f), (uid, 4), ("osm:other", 12)})
+    assert got[0] == f and got[1] == 5 and pd.isna(got[2])
+    # 外框重畫後，棟內已沒有大樓的門牌：維持實價眾數
+    assert osm.tower_floors(b, {(uid, 4)})[0] == 4

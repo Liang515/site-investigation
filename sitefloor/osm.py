@@ -288,6 +288,27 @@ def assign_doors(doors: pd.DataFrame, b: gpd.GeoDataFrame) -> pd.DataFrame:
     return pd.DataFrame({"county": j.county, "town": j.town, "base": j.base, "osm_uid": j.uid})
 
 
+# 外框以大樓為主、但也框到隔壁矮房的門牌：棟內實價是一個門牌一票，矮房門牌多就把大樓壓成矮房。
+# 逐棟對過正射影像才列入（2026-12-30）；整排或整個街廓畫成一個外框、大樓只占一小塊的不列（改了會把矮房畫成大樓）。
+# 只改地圖上這棟的樓層。不用 floor_corrections.csv：那張表會連框內矮房的地址查詢一起改掉。
+TOWER_FLOORS = {
+    "osm:1189553879": 9,  # 臺中沙鹿 世界1景
+    "osm:1216794124": 7,  # 彰化北斗 松順園邸
+    "osm:1221975060": 8,  # 彰化溪湖 泰榮榮華富貴大樓
+    "osm:1483800960": 10,  # 臺中龍井 林維洄東海
+    "osm:443561780": 10,  # 新北樹林 大福大貴
+    "osm:764156980": 10,  # 臺北松山 八德路三段156號
+    "osm:902641090": 15,  # 高雄小港 康莊大道
+}
+
+
+def tower_floors(b: pd.DataFrame, seen: set[tuple[str, int]]) -> pd.Series:
+    """套用 TOWER_FLOORS 後的 trade_floors。seen＝棟內門牌實價出現過的 (uid, 樓層)；
+    外框日後重畫、框內已經沒有這個樓層的門牌時不套用。"""
+    fix = b.uid.map({u: f for u, f in TOWER_FLOORS.items() if (u, f) in seen})
+    return b.trade_floors.where(fix.isna(), fix)
+
+
 NEAR_DOOR_MAX_M = 2.5  # 門牌點常落在騎樓／建築線（外框外 1–2.5m）；只補「完全沒有框內門牌」的 OSM 建物
 
 
@@ -461,6 +482,10 @@ def main():
             for v in zip(b.trade_floors, b.permit_floors, b.levels)]
     b.loc[lose, "trade_floors"] = None
     print(f"  使照與 OSM 一致、實價不同，採使照：{sum(lose):,} 棟")
+    seen = set(con.execute("""SELECT DISTINCT o.osm_uid, t.floors FROM door_osm o JOIN door_trade t USING (county, town, base)
+                              WHERE list_contains(?, o.osm_uid)""", [list(TOWER_FLOORS)]).fetchall())
+    b["trade_floors"] = tower_floors(b, seen)
+    print(f"  外框混到矮房門牌、改用大樓樓層：{sum((u, f) in seen for u, f in TOWER_FLOORS.items()):,} 棟")
     # 旅館點位與多邊形：補上無名非住宅建物的單一旅館名稱，並寫入 osm_hotels 供 names.build() 納入搜尋
     h_pts = assign_hotel_points(read_hotel_points(), b)
     res_uids = {u for (u,) in con.execute(f"""
